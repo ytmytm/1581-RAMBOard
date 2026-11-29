@@ -1,0 +1,37 @@
+*.log
+*.sym
+*.vs
+rampatch.prg
+# Generated ROMs (including proprietary JiffyDOS)
+*-patched.bin
+# Local assembler and helper tools
+tools/
+vice/
+mist64/
+rom/JiffyDOS*
+JiffyDOS*.bin
+
+# Historical working copies; rampatch.asm is the active source
+rampatch copy*.asm
+rampatch.asm.jiffy.tmp
+.source.txt
+
+# Local disk images and unrelated emulator patch
+*.d81
+vice-1551-ram-expansion.patch
+_storage_emulated_0_Android_data_com.miui.gallery_cache_SecurityShare_1772394443648.jpg
+
+# Local test output
+__pycache__/
+core
+core.*
+
+# Local reference collections, ROM inputs and scratch notes
+/rom/
+/DOS_1581/
+/aay1581/
+/src/AAY1581.TXT
+/info.txt
+/speed-test-fixed.prg
+/doc/PLAN_FULL_TRACK_CACHE.md
+/doc/MODYFIKACJE_FULL_TRACK_CACHE.md

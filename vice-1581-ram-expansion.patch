@@ -1,0 +1,26 @@
+diff --git a/vice/src/drive/drive-check.c b/vice/src/drive/drive-check.c
+index 7c26458e52..7cf86ede1c 100644
+--- a/vice/src/drive/drive-check.c
++++ b/vice/src/drive/drive-check.c
+@@ -206,6 +206,7 @@ int drive_check_expansion2000(int drive_type)
+     case DRIVE_TYPE_1540:
+     case DRIVE_TYPE_1541:
+     case DRIVE_TYPE_1541II:
++    case DRIVE_TYPE_1581:
+         return 1;
+     }
+     return 0;
+diff --git a/vice/src/drive/iec/memiec.c b/vice/src/drive/iec/memiec.c
+index 7dceebb830..d21149e9c3 100644
+--- a/vice/src/drive/iec/memiec.c
++++ b/vice/src/drive/iec/memiec.c
+@@ -250,6 +250,9 @@ void memiec_init(struct diskunit_context_s *drv, unsigned int type)
+         drv->cpu->pageone = drv->drive_ram + 0x100;
+         drivemem_set_func(cpud, 0x00, 0x01, drive_read_zero, drive_store_zero, drive_peek_zero, NULL, 0);
+         drivemem_set_func(cpud, 0x01, 0x20, drive_read_ram, drive_store_ram, drive_peek_ram, &drv->drive_ram[0x0100], 0x00001ffd);
++        if (drv->drive_ram2_enabled) {
++            drivemem_set_func(cpud, 0x20, 0x40, drive_read_ram, drive_store_ram, drive_peek_ram, &drv->drive_ram[0x2000], 0);
++        }
+         drivemem_set_func(cpud, 0x40, 0x60, cia1581_read, cia1581_store, cia1581_peek, NULL, 0);
+         drivemem_set_func(cpud, 0x60, 0x80, wd1770d_read, wd1770d_store, wd1770d_peek, NULL, 0);
+         drivemem_set_func(cpud, 0x80, 0x100, drive_read_rom, NULL, drive_peek_rom, drv->trap_rom, 0x8000fffd);
