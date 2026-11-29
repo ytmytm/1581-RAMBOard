@@ -79,6 +79,19 @@ The gameplay column measures KERNAL file I/O under this access pattern.
 | Directory only | 107,041,580 | 423,844,609 | -1.09% |
 | Both sides + directory | 111,004,989 | 441,373,731 | +3.00% |
 
+### Physical head movement between file LOADs
+
+Two runs started with disk A from the 12 KiB fixture attached, one with F019 as the first LOAD and one with F039. Neither run listed the directory first. F019's entry is at T40/S5 and its data runs from T37 to T36. F039's entry is at T40/S7 and its data runs from T34 to T33. Both files stay on the same side of cylinder 40, so a visit to T40 is distinguishable from travel between their data tracks.
+
+| Second LOAD on a fresh boot | Stock head route | Directory-only head route | Stock cycles | Directory-only cycles |
+|---|---|---|---:|---:|
+| F039 after F019 | 36 → 40 → 33 (11 steps) | 36 → 33 (3 steps) | 24,303,873 | 23,900,449 |
+| F019 after F039 | 33 → 40 → 36 (11 steps) | 33 → 37 → 36 (5 steps) | 24,293,594 | 23,934,606 |
+
+Each route shows the start, direction changes and end in one-based D81 track numbers. The first LOAD visited T40 with both ROMs. On the second LOAD the directory-only ROM skipped T40 in both orders, including the first access to the other file. Two further alternating LOADs in the F019-first run reproduced the same routes. All twelve LOADs across both ROMs returned the expected 12 KiB byte for byte.
+
+The trace used GDB on VICE's `fdd_seek_pulse` in `vice/vice/src/drive/iec/fdd.c`. At each motor-on pulse it logged the current physical cylinder (`drv->track + 1` in D81 numbering) and step direction. Each resulting position was checked against the next pulse. Breakpoints on `mon_stopwatch_reset` delimited the LOADs. A directory-sector miss can still require a return to T40. A file on the opposite side of cylinder 40 can also require passing through it on the way to the data.
+
 ## Correctness and media changes
 
 After SAVE and SCRATCH, the 160-file directory listings matched the stock listings byte for byte. The directory benchmark also checked the loaded 16 KiB byte for byte, directory contents, SAVE/readback, SCRATCH, an immediate same-ID media change, partition creation and formatting, return to the root, initialization, drive reset, and errors for a missing file and an empty drive.
