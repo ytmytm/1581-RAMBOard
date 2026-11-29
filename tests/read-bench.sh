@@ -21,6 +21,7 @@ for variant in stock patch combined; do
     rom=rom/1581-rom.318045-02.bin
     if [ "$variant" = patch ]; then rom=1581-318045-02-patched.bin; fi
     if [ "$variant" = combined ]; then rom="$d/1581-318045-02-patched.bin"; fi
+    cp "$d/many.d81" "$d/$variant-many.d81"
     cp "$d/test.d81" "$d/$variant.d81"
     cp "$d/other.d81" "$d/$variant-other.d81"
     cat > "$d/monitor" <<MON
@@ -81,7 +82,7 @@ break c025
 g c000
 r
 reset 8
-attach "$d/many.d81" 8
+attach "$d/$variant-many.d81" 8
 > c100 04 46 31 35 39
 g c000
 > 4000 00
@@ -89,6 +90,22 @@ stopwatch reset
 g c000
 stopwatch
 bsave "$d/$variant.last" 0 4000 4000
+> c100 03 4e 45 57
+g c110
+> c100 01 24
+fill 4000 55ff 00
+stopwatch reset
+g c000
+stopwatch
+bsave "$d/$variant.many-saved" 0 4000 55ff
+> c100 05 53 3a 4e 45 57
+g c150
+> c100 01 24
+fill 4000 55ff 00
+stopwatch reset
+g c000
+stopwatch
+bsave "$d/$variant.many-scratched" 0 4000 55ff
 detach 8
 > c100 04 46 31 35 39
 g c000
@@ -113,13 +130,15 @@ MON
     cmp "$d/$variant.root" "$d/$variant.init"
     test "$(grep -aic 'Stop on  exec c025)' "$d/$variant.mon")" -eq 2
     cmp "$d/$variant.last" <(tail -c 1 "$d/last")
-    echo "$variant cycles (directory, 16 KiB file, directory after file, repeated LOAD of file 160)"
+    grep -aq '"NEW"' "$d/$variant.many-saved"
+    if grep -aq '"NEW"' "$d/$variant.many-scratched"; then exit 1; fi
+    echo "$variant cycles (directory, 16 KiB file, directory after file, repeated LOAD of file 160, large directory after SAVE and after SCRATCH)"
     grep -a '^Stopwatch:' "$d/$variant.mon"
 done
 cmp "$d/stock.dir" "$d/patch.dir"
 cmp "$d/stock.dir" "$d/combined.dir"
 for variant in patch combined; do
-    for listing in swapped partition root; do
+    for listing in swapped partition root many-saved many-scratched; do
         cmp "$d/stock.$listing" "$d/$variant.$listing"
     done
 done

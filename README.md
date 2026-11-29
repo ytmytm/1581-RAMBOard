@@ -90,8 +90,9 @@ sectors 0–10. Track tags start at `$3F00`. The ROM uses the current
 directory track in `$022B`, including inside a partition.
 
 A successful logical read fills the slot on demand. A hit copies the sector
-into the DOS job buffer. Writes and special controller jobs invalidate
-the slots. Media-change handling also discards old data before DOS can
+into the DOS job buffer. A logical write invalidates its sector-number slot
+across tracks. Special controller jobs that can change disk contents or
+geometry invalidate all slots. Media-change handling also discards old data before DOS can
 reuse the previous disk header. The [full-cylinder implementation notes](doc/TECHNICAL.md)
 describe the optional two-sided track buffer.
 

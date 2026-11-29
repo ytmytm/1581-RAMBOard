@@ -287,13 +287,15 @@ discardDisk:
     sta $25
     rts
 
-// Track tags are zero when empty. Writes and special controller jobs may
-// modify disk or track RAM, so discard all retained sectors before dispatch.
+// A logical WRITE changes one 256-byte sector. Special controller jobs
+// can affect a whole track or the medium, so drop every tag for those.
 scanJob:
     sty $83
     tax
     cmp #$80
     beq dispatchJob
+    cmp #$90
+    beq logicalWrite
     cmp #$94             // LED controls
     bcc clearTags
     cmp #$9c
@@ -301,6 +303,20 @@ scanJob:
 clearTags:
     jsr invalidate
 dispatchJob:
+    jmp $c0e1
+logicalWrite:
+    // $99 is set later at $C0E3. X still holds the opcode for $C0E1.
+    tya
+    asl
+    tay
+    lda $0c,y
+    cmp #Slots
+    bcs !done+
+    tay
+    lda #0
+    sta Tags,y
+!done:
+    ldy $83
     jmp $c0e1
 invalidate:
     tya

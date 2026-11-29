@@ -13,6 +13,8 @@ All four configurations used a PAL C64 with the stock KERNAL, true 1581 drive em
 | Directory | Standard track buffer plus 31 directory-track sector slots |
 | Combined | Full-cylinder cache plus 11 directory-track sector slots |
 
+The comparison tables below record the firmware before the logical-write optimization. The final section gives the updated measurements.
+
 ## Directory and file operations
 
 The first three rows are consecutive operations on a D81 with one 16 KiB file. The fourth times a second LOAD of the last one-byte file on a 160-entry image. The cylinder-only measurements for the first three rows repeated identically in three runs. A dash denotes a configuration that was not measured for that operation.
@@ -306,3 +308,61 @@ Additional same-ID swap sequence (excluded from the total):
 | Gameplay | `HT` | 20,374 | 40,121,116 | 42,043,278 | 39,841,912 | 41,545,210 |
 | Gameplay | `ET` | 18,904 | 37,305,472 | 38,463,927 | 36,998,593 | 37,972,733 |
 | Gameplay | `JT` | 14,497 | 28,815,994 | 30,570,467 | 28,506,792 | 30,093,062 |
+
+## Profiling logical writes
+
+A diagnostic build of the directory-only Commodore ROM at `ac064cc` counted controller job scans, cache hits, fills and invalidations in drive RAM. On the one-file disk, SAVE scanned logical WRITE (`$90`) **11 times** and SCRATCH scanned it **5 times**. Each scan discarded all 31 tags. The warm directory listing had two hits and no fills. The 16 KiB file LOAD scanned 72 logical READ jobs and performed no invalidations. These counters measure scanner visits, including retries. All elapsed times below come from separate runs with the counters removed.
+
+The revised ROM discards only the slot indexed by the logical sector on a normal WRITE. A write on another track with the same sector number can evict that slot too. Disk changes and special jobs that previously cleared all slots still do so. Directory-only and combined builds use this path.
+
+| Directory-only workload | Before (cycles) | Selective invalidation (cycles) | Elapsed change |
+|---|---:|---:|---:|
+| Cold directory | 1,021,268 | 1,020,938 | -0.032% |
+| 16 KiB PRG | 31,793,674 | 31,773,963 | -0.062% |
+| Directory after PRG | 220,478 | 220,332 | -0.066% |
+| Second LOAD of file 160 | 227,443 | 227,671 | +0.100% |
+| Large directory after SAVE | 10,956,133 | 10,925,228 | -0.282% |
+| Large directory after SCRATCH | 10,687,961 | 10,154,846 | -4.988% |
+| 32 × 512 B, shuffled | 47,744,816 | 47,745,298 | +0.001% |
+| 20 × 12 KiB, shuffled | 485,684,256 | 485,721,907 | +0.008% |
+| Turrican II startup | 107,051,898 | 107,041,580 | -0.010% |
+| Turrican II gameplay | 423,784,321 | 423,844,609 | +0.014% |
+
+The largest repeatable benefit was listing the 160-file disk after SCRATCH. After two LOADs of file 160, `make test` saves NEW, lists the directory, scratches NEW and lists it again. Both listings are compared byte for byte with Commodore DOS on independent copies of the image. The four same-ID swaps in each shuffled synthetic workload also returned the expected payloads. Elapsed times include IEC transfer and rotational waits.
+
+The same regression sequence passed with both patched Commodore DOS and private JiffyDOS drive ROMs using the stock C64 KERNAL. The table gives the six monitor readings for each build.
+
+| Operation | Commodore directory | Commodore combined | JiffyDOS directory | JiffyDOS combined |
+|---|---:|---:|---:|---:|
+| Cold directory | 1,020,938 | 1,217,898 | 1,020,487 | 1,217,959 |
+| 16 KiB PRG | 31,773,963 | 32,536,900 | 31,795,705 | 32,534,768 |
+| Directory after PRG | 220,332 | 219,980 | 220,123 | 219,494 |
+| Second LOAD of file 160 | 227,671 | 1,250,461 | 227,975 | 1,274,625 |
+| Large directory after SAVE | 10,925,228 | 11,938,486 | 10,945,842 | 11,938,470 |
+| Large directory after SCRATCH | 10,154,846 | 11,881,463 | 10,166,646 | 11,881,406 |
+
+Two other prototypes retained full invalidation. One deferred clearing tags until the next fill. The other used five indexed stores per loop iteration. The following exploratory run used a fresh one-file image per build and timed a consecutive sequence of DOS operations. The monitor also inspected expansion RAM between operations, so use the rows for within-run comparisons.
+
+| One-file disk (cycles) | Before | Deferred clear | Unrolled clear | Selective invalidation |
+|---|---:|---:|---:|---:|
+| First directory | 1,021,268 | 1,001,219 | 1,001,581 | 1,014,585 |
+| 16 KiB PRG | 31,793,674 | 31,795,804 | 31,794,351 | 31,773,332 |
+| Warm directory | 220,478 | 219,482 | 220,142 | 219,795 |
+| SAVE NEW | 2,206,416 | 2,205,605 | 2,206,312 | 2,205,386 |
+| Directory after SAVE | 285,498 | 285,068 | 285,428 | 285,647 |
+| SCRATCH NEW | 1,150,196 | 1,131,338 | 1,130,894 | 1,130,762 |
+| Directory after SCRATCH | 221,125 | 221,410 | 221,999 | 220,260 |
+
+On a fresh 160-file disk, the same sequence loaded F159 in place of the 16 KiB PRG.
+
+| 160-file disk (cycles) | Before | Deferred clear | Selective invalidation |
+|---|---:|---:|---:|
+| First directory | 11,303,991 | 11,292,470 | 11,305,198 |
+| LOAD F159 | 1,250,188 | 1,261,708 | 1,248,950 |
+| Warm directory | 10,086,316 | 10,088,182 | 10,084,570 |
+| SAVE NEW | 3,882,505 | 3,880,145 | 3,883,947 |
+| Directory after SAVE | 10,918,751 | 10,916,960 | 10,885,617 |
+| SCRATCH NEW | 2,027,511 | 2,029,784 | 2,017,998 |
+| Directory after SCRATCH | 10,631,927 | 10,631,331 | 10,103,530 |
+
+The deferred-clear prototype used 47,706,882 cycles for the short shuffle, 485,836,112 for the long shuffle, and 107,059,991 / 423,868,957 for Turrican II startup / gameplay. The measurements favor keeping unaffected directory entries across writes. Read-only workloads show little change.
