@@ -82,7 +82,20 @@ There is no visible indication that the new code is active. The drive boots and 
 
 ### Performance
 
-A miss reads both sides even when only one is needed. An overall speedup has yet to be verified against the stock ROM.
+Run `tests/read-bench.sh` with the local VICE build. It creates a fresh D81
+with one 16 KiB PRG and measures three successive C64 KERNAL LOAD calls.
+Both ROMs use PAL, true drive emulation, and the same 8 KiB RAM expansion.
+Times below are emulated C64 cycles. The test compares the entire loaded
+file with its input and checks that both ROMs return the same directory.
+
+| LOAD operation | Stock 318045-02 | Full-cylinder patch |
+|---|---:|---:|
+| First directory | 993,987 | 1,210,817 |
+| 16 KiB PRG | 31,800,795 | 32,548,462 |
+| Directory after PRG | 535,884 | 1,541,744 |
+
+The patch took longer for all three reads on this image. A cache miss reads
+both sides even when only one is needed. These timings include IEC transfer.
 
 #### https://www.c64-wiki.com/wiki/Comparison_of_fast_loaders
 
