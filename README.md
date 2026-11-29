@@ -44,7 +44,7 @@ You need [KickAssembler](http://www.theweb.dk/KickAssembler/Main.html#frontpage)
 
 There is only one source file: [rampatch.asm](rampatch.asm). It reads a ROM image as input, applies patches, and saves the result.
 
-The Makefile downloads the stock ROM to `rom/1581-rom.318045-02.bin` if missing. JiffyDOS ROM is not included -- provide your own.
+The repository includes the stock ROM at `rom/1581-rom.318045-02.bin` (the Makefile can download it if missing). JiffyDOS ROM is not included -- provide your own.
 
 On the top of [rampatch.asm](rampatch.asm) there are configuration options -- uncomment exactly one:
 

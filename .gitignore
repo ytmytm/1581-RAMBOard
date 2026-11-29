@@ -27,7 +27,8 @@ core
 core.*
 
 # Local reference collections, ROM inputs and scratch notes
-/rom/
+/rom/*
+!/rom/1581-rom.318045-02.bin
 /DOS_1581/
 /aay1581/
 /src/AAY1581.TXT
