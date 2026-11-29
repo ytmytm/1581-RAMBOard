@@ -113,11 +113,7 @@ with a disposable disk image. The default is `test.d81`. Both targets select a t
 `make test`. The [benchmark instructions](PERFORMANCE-TEST.md#reproducing-the-measurements)
 also cover random access and the optional Turrican II image.
 
-### Historical full-cylinder measurements
-
-Archived VICE screenshots: [stock 1581](vice-1581-stock.png),
-[full-cylinder patch](vice-1581-ram.png), and patched JiffyDOS with
-[stock](vice-1581-jiffy-ram-c64-stock.png) or [JiffyDOS](vice-1581-jiffy-ram-c64-jiffy.png) C64 KERNAL.
+The [Floppy-Speed-Test results](PERFORMANCE-TEST.md#64er-floppy-speed-test) compare all four cache configurations with Commodore and JiffyDOS ROMs.
 
 ## Related projects and references
 

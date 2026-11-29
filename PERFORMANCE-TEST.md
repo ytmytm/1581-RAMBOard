@@ -77,7 +77,6 @@ Run from the project root with the patched VICE build and KickAssembler availabl
 The historical all-file shuffle used the same command at revision `6a30f1d`.
 
 Game image SHA-256: `2a97c071c1f71a76e44e7443bab6111c22c96d0840eb02139103521247d005d1`.
-Historical screenshots for other C64/drive ROM combinations are [in the README](README.md#historical-full-cylinder-measurements).
 
 ## 64'er Floppy-Speed-Test
 
@@ -154,9 +153,7 @@ the KERNAL LOAD tables elsewhere in this report use the VICE cycle stopwatch.
 
 **Reading the results.** Compare cache modes within a table to keep the
 IEC protocol and host KERNAL fixed. For directory lookup after file reads
-and immediate disk swaps, see the dedicated workloads above. The four
-[historical screenshots](README.md#historical-full-cylinder-measurements)
-come from earlier runs and may show different values.
+and immediate disk swaps, see the dedicated workloads above.
 
 **Screen capture method.** Build all three cache modes for both drive ROMs.
 Use the patched VICE binary, default PAL settings, true drive 8, the selected
