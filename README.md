@@ -161,6 +161,28 @@ The first LOAD after each swap repeats the last filename from the previous
 disk. The test verifies the full 12 KiB after each LOAD, including the ten extra
 LOADs used to warm and probe the caches across the swaps.
 
+### Random reads on the Turrican II disk
+
+`python3 tests/random-read.py --game-image Turrican_2_1992_Rainbow_Arts.d81`
+reads all 16 PRGs in the same shuffled order (seed 1581) on each of the
+four ROMs. VICE starts fresh for each ROM and keeps the drive running
+between LOADs. The original directory occupies T40/S3–S5. Payloads range
+from 250 to 36,905 bytes and total 271,470 bytes, excluding the two-byte
+PRG load addresses. Each KERNAL LOAD goes to C64 RAM at $0800 for full
+byte comparison against the file chain on a private copy of the image.
+This measures ordinary IEC file loading, without running the game's loader.
+
+| ROM | Cycles for all 16 LOADs | Time vs. stock |
+|---|---:|---:|
+| Stock 318045-02 | 535,949,540 | baseline |
+| Both sides only | 561,706,616 | +4.81% |
+| Directory only | 530,671,288 | -0.98% |
+| Both sides + directory | 552,986,083 | +3.18% |
+
+Image SHA-256: `2a97c071c1f71a76e44e7443bab6111c22c96d0840eb02139103521247d005d1`.
+The script prints the shuffled filename, directory track/sector, payload
+size and emulated cycle count for every LOAD.
+
 ### Historical full-cylinder measurements
 
 #### https://www.c64-wiki.com/wiki/Comparison_of_fast_loaders

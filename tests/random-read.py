@@ -1,9 +1,15 @@
 """Run with python3 tests/random-read.py from the repository root."""
 from pathlib import Path
+import argparse
 import random
 import re
+import shutil
 import subprocess
 import tempfile
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--game-image", type=Path, help="benchmark all PRGs in the Turrican II D81")
+game = parser.parse_args().game_image
 
 root = Path.cwd()
 work = Path(tempfile.mkdtemp(prefix="1581-random-"))
@@ -19,7 +25,7 @@ def assemble(src, out, *args):
                    stdout=subprocess.DEVNULL)
 
 
-assemble(root / "tests/read-bench.asm", work, "-o", work / "bench.prg")
+assemble(root / "tests/read-bench.asm", work, "-o", work / "bench.prg", *(["-define", "GAME_IMAGE"] if game else []))
 for variant in ["cylinder", "directory", "combined"]:
     out = work / variant
     out.mkdir()
@@ -31,6 +37,69 @@ for variant in ["cylinder", "directory", "combined"]:
         (out / "rom").symlink_to(stock.parent)
     assemble(src, out, *(["-define", "FULL_CYLINDER"] if variant == "combined" else []))
     roms[variant] = out / "1581-318045-02-patched.bin"
+
+def run_vice(rom, variant, image, monitor):
+    script = work / "monitor"
+    script.write_text("\n".join(monitor + ["quit", ""]))
+    log = work / f"{variant}.mon"
+    with (work / f"{variant}.log").open("w") as out:
+        subprocess.run([root / "vice/vice/src/x64sc", "-default", "-pal", "-warp", "+sound",
+                        "-directory", root / "vice/vice/data", "-drive8type", "1581",
+                        "-drive8truedrive", "-drive8ram2000", "-dos1581", rom,
+                        "-8", image, "-initbreak", "0xe5cd", "-moncommands", script,
+                        "-monlog", "-monlogname", log, "-limitcycles", "1100000000"],
+                       stdout=out, stderr=out, timeout=240, check=True)
+    return log
+
+
+def chain(raw, track, sector):
+    seen = set()
+    while track:
+        assert 1 <= track <= 80 and 0 <= sector < 40 and (track, sector) not in seen
+        seen.add((track, sector))
+        start = ((track - 1) * 40 + sector) * 256
+        block = raw[start:start + 256]
+        yield (track, sector), block
+        track, sector = block[:2]
+
+
+if game:
+    image = work / "game.d81"
+    shutil.copyfile(game, image)
+    raw = image.read_bytes()
+
+    files = []
+    for ts, block in chain(raw, *raw[39 * 40 * 256:39 * 40 * 256 + 2]):
+        for offset in range(0, 256, 32):
+            entry = block[offset:offset + 32]
+            if entry[2] == 0x82:
+                name = entry[5:21].rstrip(b"\xa0")
+                sectors = list(chain(raw, *entry[3:5]))
+                assert len(sectors) == int.from_bytes(entry[30:32], "little")
+                prg = b"".join(b[2:] if b[0] else b[2:b[1]+1] for _, b in sectors)
+                assert 0 < len(prg)-2 <= 0xa000-0x0800
+                files.append((name, ts, prg[2:]))
+    assert len(files) == 16
+    random.Random(1581).shuffle(files)
+    for variant, rom in roms.items():
+        monitor = [f'load "{work}/bench.prg" 0', 'break c003']
+        for i, (name, ts, data) in enumerate(files):
+            monitor.extend([f"> c100 {len(name):02x} {name.hex(' ')}", "stopwatch reset",
+                            "g c000", "stopwatch",
+                            f'bsave "{work}/{variant}-{i}.bin" 0 0800 {0x800+len(data)-1:04x}'])
+        log = run_vice(rom, variant, image, monitor)
+        trace = log.read_bytes()
+        times = re.findall(rb"^Stopwatch:\s+(\d+)", trace, re.M)
+        ends = re.findall(rb"(?im)^\.C:c003 .* X:([0-9a-f]{2}) Y:([0-9a-f]{2})", trace)
+        assert len(times) == len(ends) == len(files)
+        for i, (name, ts, data) in enumerate(files):
+            lo, hi = ends[i]
+            assert int(hi + lo, 16) == 0x0800 + len(data), (variant, name)
+            assert (work / f"{variant}-{i}.bin").read_bytes() == data, (variant, name)
+            print(variant, name.decode(), ts, len(data), int(times[i]), sep="\t")
+        print(f"{variant} total: {sum(map(int, times)):,}", flush=True)
+    assert image.read_bytes() == raw
+    raise SystemExit
 
 # Measure one long PRG per eight directory entries. Include entries 20 and 40
 # (one-based). The short filler PRGs keep all 160 entries on a single D81.
@@ -47,20 +116,9 @@ long_indices.update(i ^ 1 for i in order if i % 4 >= 2)
 def check_layout(image, disk, expected):
     raw = image.read_bytes()
 
-    def chain(track, sector):
-        seen = set()
-        while track:
-            assert 1 <= track <= 80 and 0 <= sector < 40
-            assert (track, sector) not in seen
-            seen.add((track, sector))
-            start = ((track - 1) * 40 + sector) * 256
-            block = raw[start:start + 256]
-            yield (track, sector), block
-            track, sector = block[:2]
-
     entries = {}
     header = (40 - 1) * 40 * 256
-    for ts, block in chain(*raw[header:header + 2]):
+    for ts, block in chain(raw, *raw[header:header + 2]):
         for offset in range(0, 256, 32):
             entry = block[offset:offset + 32]
             if entry[2] == 0x82:
@@ -72,7 +130,7 @@ def check_layout(image, disk, expected):
     assert {entries[i][0] for i in order} == {(40, s) for s in range(3, 23)}
     for i in order:
         ts, entry = entries[i]
-        blocks = list(chain(*entry[3:5]))
+        blocks = list(chain(raw, *entry[3:5]))
         assert len(blocks) == int.from_bytes(entry[30:32], "little") == 49
         assert len({t for (t, _), _ in blocks}) >= 2
         assert {s // 20 for (_, s), _ in blocks} == {0, 1}
@@ -120,16 +178,7 @@ for variant, rom in roms.items():
             monitor.append(f'attach "{work}/{disk}.d81" 8')
         load(disk, first)
         load(disk, last)
-    script = work / "monitor"
-    script.write_text("\n".join(monitor + ["quit", ""]))
-    log = work / f"{variant}.mon"
-    with (work / f"{variant}.log").open("w") as out:
-        subprocess.run([root / "vice/vice/src/x64sc", "-default", "-pal", "-warp", "+sound",
-                        "-directory", root / "vice/vice/data", "-drive8type", "1581",
-                        "-drive8truedrive", "-drive8ram2000", "-dos1581", rom,
-                        "-8", work / "A.d81", "-initbreak", "0xe5cd", "-moncommands", script,
-                        "-monlog", "-monlogname", log, "-limitcycles", "1100000000"],
-                       stdout=out, stderr=out, timeout=240, check=True)
+    log = run_vice(rom, variant, work / "A.d81", monitor)
     for pos, (dest, data) in enumerate(checks):
         if dest.read_bytes() != data:
             raise ValueError(f"{variant}: incorrect LOAD #{pos + 1}, see {dest}")

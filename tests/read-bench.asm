@@ -13,7 +13,11 @@ loadFile:
     jsr $ffbd
     lda #0
     ldx #0
+#if GAME_IMAGE
+    ldy #$08             // Leave room below BASIC ROM for the 146-block intro.
+#else
     ldy #$40
+#endif
     jsr $ffd5
     bcs failed
     jmp $c003
