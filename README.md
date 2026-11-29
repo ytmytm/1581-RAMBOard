@@ -101,6 +101,8 @@ two images with the same ID are exchanged between consecutive calls.
 
 ## VICE measurements
 
+See [PERFORMANCE-TEST.md](PERFORMANCE-TEST.md) for the consolidated results, per-file timings and reproduction commands.
+
 Run `tests/read-bench.sh` with the local VICE build. The benchmark uses the
 C64 KERNAL on PAL, true 1581 emulation, expansion enabled for every ROM,
 and private D81 copies. The first three operations run in sequence on an
