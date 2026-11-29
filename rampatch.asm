@@ -1,7 +1,4 @@
-// 1581 ROM patch for drives with RAM expanded into $2000-$3FFF (and cache into $2000-$33FF)
-// Full track cache: both sides of cylinder in cache (see doc/TECHNICAL.md)
-// Same KickAss + Makefile structure as 1551-RAMBOard-FirstBank and 1541-RAMBOard-FirstBank
-
+// Directory sectors are retained on demand. Use -define FULL_CYLINDER to also prefetch both sides.
 // Configuration: which ROM to patch (uncomment exactly one)
 #define ROM1581_318045_02
 // #define ROM1581_JIFFYDOS
@@ -12,9 +9,14 @@
 .error "Define ROM1581_318045_02, ROM1581_318045_01, or ROM1581_JIFFYDOS"
 #endif
 
+.var patchSegments = "Base,PatchABBC,PatchAF8B,Directory,Scan,Lookup,Fill,Media,AutoInit,MediaStep"
+#if FULL_CYLINDER
+.eval patchSegments += ",PatchCB92,PatchCF5A,PatchCF15,PatchDispatch,PatchC9exit,PatchC6exit,PatchC129,PatchC571,PatchC59E,PatchCAE1,MainPatch"
+#endif
+
 #if ROM1581_318045_02
 .print "Assembling 1581 ROM 318045-02"
-.segmentdef Combined  [outBin="1581-318045-02-patched.bin", segments="Base,PatchCB92,PatchCF5A,PatchCF15,PatchDispatch,PatchC9exit,PatchC6exit,PatchC129,PatchC571,PatchC59E,PatchCAE1,PatchABBC,PatchAF8B,MainPatch", allowOverlap]
+.segmentdef Combined  [outBin="1581-318045-02-patched.bin", segments=patchSegments, allowOverlap]
 .segment Base [start = $8000, max=$ffff]
 	.var data = LoadBinary("rom/1581-rom.318045-02.bin")
 	.fill data.getSize(), data.get(i)
@@ -22,7 +24,7 @@
 
 #if ROM1581_JIFFYDOS
 .print "Assembling JiffyDOS 1581"
-.segmentdef Combined  [outBin="JiffyDOS_1581-patched.bin", segments="Base,PatchCB92,PatchCF5A,PatchCF15,PatchDispatch,PatchC9exit,PatchC6exit,PatchC129,PatchC571,PatchC59E,PatchCAE1,PatchABBC,PatchAF8B,MainPatch", allowOverlap]
+.segmentdef Combined  [outBin="JiffyDOS_1581-patched.bin", segments=patchSegments, allowOverlap]
 .segment Base [start = $8000, max=$ffff]
 	.var data = LoadBinary("rom/JiffyDOS_1581.bin")
 	.fill data.getSize(), data.get(i)
@@ -33,6 +35,7 @@
 // Labels defined here, referenced by in-place patches below
 /////////////////////////////////////
 
+#if FULL_CYLINDER
 .segment MainPatch [min=$C865, max=$C8FF]
 
 		.pc = $C865 "New code"
@@ -206,6 +209,8 @@ VerifyBoth:
 		.pc = $CAE1 "Verify error -> ErrorExit"
 		jmp ErrorExit
 
+#endif
+
 // 12. ABBC -- disable CRC-16 ROM checksum (called from $FF5D -> $AB1D)
 .segment PatchABBC []
 		.pc = $ABBC "Disable ROM CRC checksum"
@@ -219,3 +224,168 @@ VerifyBoth:
 .segment PatchAF8B []
 		.pc = $AF8B "Disable additive ROM checksum"
 		bne *+2
+
+#if FULL_CYLINDER
+.const FirstPage = $34
+#else
+.const FirstPage = $20
+#endif
+.const Tags = $3f00
+.const Slots = $3f - FirstPage
+
+.segment Scan [start=$c0de]
+    jmp scanJob
+.segment Lookup [start=$c0fc]
+    jsr directoryRead
+.segment Fill [start=$cf84]
+    jsr copyRead
+.segment Media [start=$ce40]
+    jsr mediaChanged
+    nop
+
+.segment AutoInit [start=$84ae]
+    jmp checkMedia
+
+.segment MediaStep [start=$cd8a]
+    jsr beforeStep
+
+.segment Directory [start=$dd00, max=$ddff]
+// DOS can start OPEN before the next periodic controller poll. Sample the
+// media line before auto-init can reuse the previous disk header or BAM.
+checkMedia:
+    bit $4000
+    bmi !mode+
+    php
+    sei
+    jsr discardDisk
+    plp
+!mode:
+    lda $2d
+    bne !disabled+
+    jmp $84b2
+!disabled:
+    jmp $84e3
+
+// A controller job can also acknowledge disk change by stepping the head
+// before the periodic poll. Drop both caches while the line is still low.
+beforeStep:
+    jsr discardDisk
+    lda $01dd
+    rts
+discardDisk:
+    lda #0
+    jsr mediaChanged
+    sta $95
+    lda #1
+    sta $25
+    rts
+
+// Track tags are zero when empty. Writes and special controller jobs may
+// modify disk or track RAM, so discard all retained sectors before dispatch.
+scanJob:
+    sty $83
+    tax
+    cmp #$80
+    beq dispatchJob
+    cmp #$94             // LED controls
+    bcc clearTags
+    cmp #$9c
+    bcc dispatchJob
+clearTags:
+    jsr invalidate
+dispatchJob:
+    jmp $c0e1
+invalidate:
+    tya
+    pha
+    lda #0
+    ldy #Slots-1
+!loop:
+    sta Tags,y
+    dey
+    bpl !loop-
+    pla
+    tay
+    rts
+mediaChanged:
+    sta $87              // original media-change path, A=0
+    jsr invalidate
+    lda #$80
+    rts
+
+// Return carry set and X=sector only for a logical READ on the active
+// directory track. $99 indexes the original logical T/S pair.
+candidate:
+    ldx $83
+    lda $02,x
+    cmp #$80
+    bne miss
+    ldy $99
+    lda $0b,y
+    beq miss
+    cmp $022b
+    bne miss
+    lda $0c,y
+    cmp #Slots
+    bcs miss
+    tax
+    bit $4000            // active low disk-change line
+    bpl miss
+    sec
+    rts
+miss:
+    clc
+    rts
+
+directoryRead:
+    bit $4000
+    bmi !present+
+    jsr discardDisk
+    rts                  // controller miss; let the ROM handle the medium
+!present:
+    jsr candidate
+    bcc normal
+    lda Tags,x
+    cmp $022b
+    bne normal
+    txa
+    clc
+    adc #FirstPage
+    sta $4b
+    ldx $83
+    lda $01f1,x
+    sta $49
+    lda #0
+    sta $48
+    sta $4a
+    tay
+    ldx #1
+    jsr $d558
+    jmp $c399
+normal:
+    jmp $cf51
+
+// Stock controller accepted this read and prepared its copy pointers.
+// Preserve its buffer destination and let DOS finish the job normally.
+copyRead:
+    jsr candidate
+    bcc originalCopy
+    lda $49
+    pha
+    txa
+    clc
+    adc #FirstPage
+    sta $49
+    ldy #0
+    ldx #1
+    jsr $d558
+    pla
+    sta $49
+    ldy $99
+    ldx $0c,y
+    lda $0b,y
+    sta Tags,x
+originalCopy:
+    ldy #0
+    ldx #1
+    jmp $d558

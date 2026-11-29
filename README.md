@@ -1,6 +1,9 @@
 # 1581-RAMBOard (First Bank)
 
-This is a firmware patch for the **Commodore 1581** disk drive that utilizes RAM expansion to cache a **full physical cylinder** (both sides) instead of just one side. The stock 1581 already caches one side of a track; this patch doubles that to eliminate the costly side-switch penalty.
+The default ROM patch uses 8 KiB of expansion RAM to retain directory-track
+sectors between file accesses. The 1581 continues to read and write ordinary
+files through its original one-side track buffer. An optional build combines
+directory caching with the experimental two-side cylinder cache.
 
 Build the patched ROM locally from stock 318045-02 firmware or your own JiffyDOS image.
 
@@ -10,9 +13,9 @@ Build the patched ROM locally from stock 318045-02 firmware or your own JiffyDOS
 
 The 1581 is the only Commodore drive that has a built-in track cache: 5120 bytes at `$0C00-$1FFF`, enough for one side of a cylinder (10 physical sectors of 512 bytes = 20 logical sectors of 256 bytes).
 
-A logical track on a 1581 has **40 sectors** split across **two sides** of the same physical cylinder. When a file spans both sides (which is normal), every transition between sector 19 and sector 20 forces the drive to flush the cache, read the other side from disk, and wait for a full rotation. This is the main performance bottleneck.
-
-With 8K of additional RAM at `$2000-$3FFF`, both sides fit in cache simultaneously, eliminating side-switch overhead entirely.
+Each logical track holds 40 sectors of 256 bytes. Loading a file can evict
+the directory from the stock track buffer. Retaining the directory lets the
+next file lookup run without returning the head to the directory track.
 
 ## Hardware
 
@@ -76,26 +79,53 @@ make run          # run VICE with patched stock ROM + RAM expansion
 make run-jiffy    # run VICE with patched JiffyDOS ROM + RAM expansion
 ```
 
-## Results
+## Directory cache
 
-There is no visible indication that the new code is active. The drive boots and behaves normally.
+The default build uses pages `$20-$3E` for logical sectors 0–30 of the active
+directory track. The combined build reserves pages `$20-$33` for the second
+side and uses `$34-$3E` for sectors 0–10. Each slot in either build has a
+track tag at `$3F00 + sector`. DOS supplies the directory track in `$022B`,
+including for partitions. Sectors outside these ranges follow the normal
+controller path. Build the combined ROM in a separate output directory with
+`java -jar tools/KickAss.jar rampatch.asm -define FULL_CYLINDER -odir /tmp/combined`
+after creating the directory.
 
-### Performance
+The controller checks tags for ordinary logical READ jobs. It fills a slot
+when the ROM copies a successful read into the caller's buffer at `$CF84`.
+A hit copies the sector into the requested buffer and finishes through the
+ROM's normal job-completion routine. Writes, reset and special jobs discard
+the tags. Disk-change handling covers the periodic controller poll, head
+stepping that acknowledges the change, and DOS auto-initialization before
+OPEN. This last check prevents the old header from being returned when
+two images with the same ID are exchanged between consecutive calls.
 
-Run `tests/read-bench.sh` with the local VICE build. It creates a fresh D81
-with one 16 KiB PRG and measures three successive C64 KERNAL LOAD calls.
-Both ROMs use PAL, true drive emulation, and the same 8 KiB RAM expansion.
-Times below are emulated C64 cycles. The test compares the entire loaded
-file with its input and checks that both ROMs return the same directory.
+## VICE measurements
 
-| LOAD operation | Stock 318045-02 | Full-cylinder patch |
-|---|---:|---:|
-| First directory | 993,987 | 1,210,817 |
-| 16 KiB PRG | 31,800,795 | 32,548,462 |
-| Directory after PRG | 535,884 | 1,541,744 |
+Run `tests/read-bench.sh` with the local VICE build. The benchmark uses the
+C64 KERNAL on PAL, true 1581 emulation, expansion enabled for every ROM,
+and private D81 copies. The first three operations run in sequence on an
+image containing one 16 KiB file. The last times a second LOAD of the
+last one-byte file in a directory with 160 entries. Times include IEC
+transfer, in emulated C64 cycles.
 
-The patch took longer for all three reads on this image. A cache miss reads
-both sides even when only one is needed. These timings include IEC transfer.
+| LOAD operation | Stock 318045-02 | Directory only (31 slots) | Both sides + directory (11 slots) |
+|---|---:|---:|---:|
+| First directory | 993,987 | 1,021,268 | 1,217,992 |
+| 16 KiB PRG | 31,800,795 | 31,793,674 | 32,537,002 |
+| Directory after PRG | 535,884 | 220,478 | 220,436 |
+| Repeated LOAD of file 160 | 1,090,650 | 227,443 | 1,250,604 |
+
+Directory-only reduced time by 59% for the return to the small directory
+and 79% for the repeated lookup in the larger one. Its first directory
+load cost 2.7% more. The combined cache helped the small directory but was
+15% slower than stock on the large-directory workload.
+
+The regression checks compare the entire 16 KiB payload, directory listings,
+SAVE/readback and SCRATCH. They swap disks with identical IDs, create and
+format a partition, return to the root, initialize and reset the drive,
+and exercise missing-file and no-disk errors. Measurements apply to VICE.
+
+### Historical full-cylinder measurements
 
 #### https://www.c64-wiki.com/wiki/Comparison_of_fast_loaders
 
@@ -111,15 +141,15 @@ both sides even when only one is needed. These timings include IEC transfer.
 ![VICE: patched JiffyDOS 1581 + RAM, C64 Jiffy](vice-1581-jiffy-ram-c64-jiffy.png)
 *Patched JiffyDOS 1581 + RAM, C64 JiffyDOS*
 
-### Trade-offs
+### Full-cylinder trade-offs
 
 - First access to a track is ~200 ms slower (reading 2 sides instead of 1)
 - If a file uses only one side, the extra read is wasted
 - Cache writes to disk take longer (2 sides to write back)
 
-## Theory of operation
+## Optional full-cylinder implementation
 
-The patch modifies 38 bytes of existing ROM code and adds 154 bytes of new code in a free area at `$C865-$C8FE` (filled with `$FF` in both stock and JiffyDOS ROMs).
+The original full-cylinder patch modifies 38 bytes of existing ROM code and adds 154 bytes of new code in a free area at `$C865-$C8FE` (filled with `$FF` in both stock and JiffyDOS ROMs).
 
 ### Cache layout
 

@@ -22,3 +22,41 @@ failed:
 .pc = $c100
 nameLen: .byte 1
 name: .text "$"
+
+// Correctness checks following the timed LOADs.
+.pc = $c110
+saveFile:
+    lda #1
+    ldx #8
+    ldy #1
+    jsr $ffba
+    lda nameLen
+    ldx #<name
+    ldy #>name
+    jsr $ffbd
+    lda #0
+    sta $fb
+    lda #$40
+    sta $fc
+    lda #$fb
+    ldx #0
+    ldy #$41
+    jsr $ffd8
+    bcs saveError
+    jmp $c003
+saveError:
+    jmp saveError
+.pc = $c150
+command:
+    lda #15
+    ldx #8
+    ldy #15
+    jsr $ffba
+    lda nameLen
+    ldx #<name
+    ldy #>name
+    jsr $ffbd
+    jsr $ffc0
+    lda #15
+    jsr $ffc3
+    jmp $c003

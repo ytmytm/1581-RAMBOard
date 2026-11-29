@@ -4,9 +4,9 @@
 
 - Rozszerzamy RAM Commodore 1581 z 8 KB do 16 KB: dodatkowe `$2000-$3FFF`.
 - Celem patcha ROM jest mierzalna poprawa ogólnej wydajności operacji DOS, analogicznie do projektów 1541/1571/1551 w katalogu nadrzędnym. Wystarczy skuteczny cache katalogu; cache danych nie jest wymagany.
-- Aktywny `rampatch.asm` zawiera eksperymentalny cache obu stron cylindra. Nie zawiera cache katalogu. Kopie `rampatch copy*.asm` to lokalne, niedokończone warianty; nie przywracaj ich automatycznie i nie odtwarzaj ich historii.
+- Aktywny `rampatch.asm` domyślnie buforuje 31 sektorów ścieżki katalogu. Opcja KickAss `-define FULL_CYLINDER` łączy cache obu stron z 11 sektorami katalogu. Kopie `rampatch copy*.asm` to lokalne, niedokończone warianty; nie przywracaj ich automatycznie i nie odtwarzaj ich historii.
 - Stock ROM już buforuje jedną stronę w `$0C00-$1FFF`. Odczyt obu stron przy każdym chybieniu może spowalniać pracę. Nie traktuj deklaracji przyspieszenia w istniejącym README jako wyników potwierdzonych testem.
-- Następny kierunek: cache katalogu w dodatkowym RAM, bez wymuszania odczytu obu stron dla zwykłych danych. Ostateczny układ pamięci i liczbę sektorów ustal na podstawie kodu i pomiarów, nie dawnych propozycji.
+- Porównuj warianty przez `tests/read-bench.sh`. Zmierzone wyniki i zakres testów są w README.
 
 ## Źródła i budowanie
 
