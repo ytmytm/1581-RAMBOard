@@ -1,6 +1,6 @@
 # Commodore 1581 RAM expansion: VICE performance tests
 
-The directory-only ROM gave the shortest total time in all three shuffled workloads. Relative to stock, it reduced LOAD time by **19.75% for 512-byte files**, **1.62% for 12 KiB files**, and **0.98% for Turrican II**. Its largest gain was a 79.15% reduction when looking up the last one-byte file in a 160-entry directory for the second time. Its first directory LOAD on the small test disk took 2.74% longer than stock.
+The directory-only ROM gave the shortest total time in the shuffled workloads. Relative to stock, it reduced LOAD time by **19.75% for 512-byte files**, **1.62% for 12 KiB files**, and **1.11% for Turrican II after startup**. Its largest gain was a 79.15% reduction when looking up the last one-byte file in a 160-entry directory for the second time. Its first directory LOAD on the small test disk took 2.74% longer than stock.
 
 ## Setup and units
 
@@ -36,17 +36,32 @@ Every ROM used the same file order within each workload (random seed 1581). The 
 |---|---:|---:|---:|---:|
 | 32 × 512 B | 59,494,138 | 71,011,333 (+19.36%) | 47,744,816 (-19.75%) | 63,670,030 (+7.02%) |
 | 20 × 12 KiB | 493,658,953 | 518,914,703 (+5.12%) | 485,684,256 (-1.62%) | 515,188,427 (+4.36%) |
-| Turrican II, 16 PRGs | 535,949,540 | 561,706,616 (+4.81%) | 530,671,288 (-0.98%) | 552,986,083 (+3.18%) |
+| Turrican II, historical all-file shuffle | 535,949,540 | 561,706,616 (+4.81%) | 530,671,288 (-0.98%) | 552,986,083 (+3.18%) |
 
 - **Short synthetic files.** The 32 files were sampled without replacement from 160 entries. Their entries occupied 16 directory sectors. Each file occupied three blocks.
 - **Long synthetic files.** One file was chosen from each of 20 distinct directory sectors (T40/S3–S22). Entry 20 (`F019`) was in T40/S5 and entry 40 (`F039`) in T40/S7 on disk A. Each measured PRG had 12 KiB of payload in 49 linked blocks, used both sides, and crossed at least one cylinder boundary. The test checked these properties on both images.
-- **Turrican II.** All 16 PRGs on the original image were loaded once, totaling 271,470 payload bytes. Their entries occupied T40/S3–S5. For the 250-byte high-score file the directory-only ROM saved 18.45%; for the 36,905-byte intro it saved 0.39%. These are ordinary KERNAL LOADs measured on a copy of the game disk. Gameplay and any custom loader were outside the benchmark.
+- **Historical Turrican II all-file shuffle.** All 16 PRGs on the original image were loaded once, totaling 271,470 payload bytes. Their entries occupied T40/S3–S5. For the 250-byte high-score file the directory-only ROM saved 18.45%; for the 36,905-byte intro it saved 0.39%. These are ordinary KERNAL LOADs measured on a copy of the game disk. Gameplay and any custom loader were outside the benchmark.
+
+### Turrican II after startup
+
+Each ROM boots with the disk attached. The test first loads `TURRICAN II` and
+`TURRICAN 2 INTRO` once, in directory order. These 54,939 bytes are reported
+as startup cost. The next 14 LOADs cover the remaining 216,531 bytes once
+each in a seeded shuffle. Drive and cache state carry over from startup.
+The gameplay column measures KERNAL file I/O under this access pattern.
+
+| ROM | Startup: 2 LOADs (cycles) | Gameplay: 14 LOADs (cycles) | Gameplay time vs. stock |
+|---|---:|---:|---:|
+| Stock 318045-02 | 107,276,553 | 428,534,395 | baseline |
+| Both sides only | 111,473,537 | 449,196,194 | +4.82% |
+| Directory only | 107,051,898 | 423,784,321 | -1.11% |
+| Both sides + directory | 111,011,147 | 441,255,474 | +2.97% |
 
 ## Correctness and media changes
 
 The directory benchmark checked the loaded 16 KiB byte for byte, directory contents, SAVE/readback, SCRATCH, an immediate same-ID media change, partition creation and formatting, return to the root, initialization, drive reset, and errors for a missing file and an empty drive.
 
-Each synthetic shuffled run continued with ten additional LOADs covering warm-up and four immediate swaps (A→B→A→B→A). Both disks used ID 81 and matching names and sizes, with different contents and half the names exchanged in adjacent pairs. The first LOAD after each swap repeated the last filename. All **168 short-file payloads** and **120 long-file payloads** matched the expected disk and file across the four ROMs. All **64 game payloads** and their KERNAL end addresses were also verified. The swap probes are excluded from the performance totals.
+Each synthetic shuffled run continued with ten additional LOADs covering warm-up and four immediate swaps (A→B→A→B→A). Both disks used ID 81 and matching names and sizes, with different contents and half the names exchanged in adjacent pairs. The first LOAD after each swap repeated the last filename. All **168 short-file payloads** and **120 long-file payloads** matched the expected disk and file across the four ROMs. All 64 game payloads and their KERNAL end addresses were verified in each of the two Turrican II experiments. The swap probes are excluded from the performance totals.
 
 ## Reproducing the measurements
 
@@ -57,7 +72,9 @@ Run from the project root with the patched VICE build and KickAssembler availabl
 | Directory, 16 KiB file and last-file lookup | `tests/read-bench.sh`; the original cylinder-only comparison is at `9707692` |
 | Shuffled 512-byte files | `python3 tests/random-read.py` at `19fdd01` |
 | Shuffled 12 KiB files | `python3 tests/random-read.py` |
-| Turrican II | `python3 tests/random-read.py --game-image Turrican_2_1992_Rainbow_Arts.d81` |
+| Turrican II, startup followed by gameplay | `python3 tests/random-read.py --game-image Turrican_2_1992_Rainbow_Arts.d81` |
+
+The historical all-file shuffle used the same command at revision `6a30f1d`.
 
 Game image SHA-256: `2a97c071c1f71a76e44e7443bab6111c22c96d0840eb02139103521247d005d1`.
 Historical screenshots for other C64/drive ROM combinations are [in the README](README.md#historical-full-cylinder-measurements).
@@ -158,7 +175,7 @@ Additional same-ID swap sequence (excluded from the total):
 | `F156` (A) | 25,088,956 | 26,057,928 | 25,167,795 | 26,076,846 |
 | `F005` (A) | 24,487,194 | 26,449,512 | 24,169,162 | 25,977,937 |
 
-### Turrican II, 16 PRGs
+### Turrican II, historical all-file shuffle
 
 | File | Payload bytes | Stock | Cylinder | Directory | Combined |
 |---|---:|---:|---:|---:|---:|
@@ -178,3 +195,24 @@ Additional same-ID swap sequence (excluded from the total):
 | `FT` | 18,578 | 36,690,045 | 38,631,674 | 36,433,508 | 38,133,123 |
 | `JT` | 14,497 | 28,790,856 | 29,777,858 | 28,297,624 | 29,032,679 |
 | `IT` | 11,906 | 23,765,281 | 25,797,336 | 23,489,919 | 25,240,775 |
+
+### Turrican II, startup followed by gameplay
+
+| Phase | File | Payload bytes | Stock | Cylinder | Directory | Combined |
+|---|---|---:|---:|---:|---:|---:|
+| Startup | `TURRICAN II` | 18,034 | 35,649,056 | 36,604,557 | 35,680,454 | 36,644,931 |
+| Startup | `TURRICAN 2 INTRO` | 36,905 | 71,627,497 | 74,868,980 | 71,371,444 | 74,366,216 |
+| Gameplay | `IT` | 11,906 | 23,597,976 | 25,545,064 | 23,322,159 | 25,085,693 |
+| Gameplay | `CT` | 17,601 | 34,489,108 | 35,474,605 | 34,047,426 | 34,812,731 |
+| Gameplay | `LT` | 20,708 | 40,666,379 | 42,634,295 | 40,392,888 | 42,138,888 |
+| Gameplay | `DT` | 14,230 | 28,068,013 | 30,004,062 | 27,611,905 | 29,379,120 |
+| Gameplay | `KT` | 16,225 | 32,271,853 | 33,420,556 | 32,055,706 | 32,981,816 |
+| Gameplay | `BT` | 13,957 | 27,715,392 | 29,158,327 | 27,496,506 | 28,682,385 |
+| Gameplay | `0T` | 11,904 | 23,471,812 | 23,890,142 | 23,212,742 | 23,372,757 |
+| Gameplay | `AT` | 21,756 | 42,788,503 | 45,776,751 | 42,144,204 | 44,699,717 |
+| Gameplay | `FT` | 18,578 | 36,705,213 | 37,868,791 | 36,414,137 | 37,358,962 |
+| Gameplay | `TURRICAN 2 HIGH!` | 250 | 1,449,645 | 1,883,459 | 1,152,440 | 1,370,189 |
+| Gameplay | `GT` | 15,641 | 31,067,919 | 32,462,470 | 30,586,911 | 31,762,211 |
+| Gameplay | `HT` | 20,374 | 40,121,116 | 42,043,278 | 39,841,912 | 41,545,210 |
+| Gameplay | `ET` | 18,904 | 37,305,472 | 38,463,927 | 36,998,593 | 37,972,733 |
+| Gameplay | `JT` | 14,497 | 28,815,994 | 30,570,467 | 28,506,792 | 30,093,062 |

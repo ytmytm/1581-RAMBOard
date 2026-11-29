@@ -166,20 +166,18 @@ LOADs used to warm and probe the caches across the swaps.
 ### Random reads on the Turrican II disk
 
 `python3 tests/random-read.py --game-image Turrican_2_1992_Rainbow_Arts.d81`
-reads all 16 PRGs in the same shuffled order (seed 1581) on each of the
-four ROMs. VICE starts fresh for each ROM and keeps the drive running
-between LOADs. The original directory occupies T40/S3–S5. Payloads range
-from 250 to 36,905 bytes and total 271,470 bytes, excluding the two-byte
-PRG load addresses. Each KERNAL LOAD goes to C64 RAM at $0800 for full
-byte comparison against the file chain on a private copy of the image.
-This measures ordinary IEC file loading, without running the game's loader.
+loads `TURRICAN II` and `TURRICAN 2 INTRO` once at startup (54,939 payload
+bytes). The drive stays running as the test reads each of the remaining 14
+files once in shuffled order (seed 1581, 216,531 bytes). Only those 14 LOADs
+contribute to the gameplay comparison. The monitor times ordinary KERNAL
+LOADs and checks each payload against its file chain on a copy of the disk.
 
-| ROM | Cycles for all 16 LOADs | Time vs. stock |
-|---|---:|---:|
-| Stock 318045-02 | 535,949,540 | baseline |
-| Both sides only | 561,706,616 | +4.81% |
-| Directory only | 530,671,288 | -0.98% |
-| Both sides + directory | 552,986,083 | +3.18% |
+| ROM | Startup: 2 LOADs (cycles) | Gameplay: 14 LOADs (cycles) | Gameplay time vs. stock |
+|---|---:|---:|---:|
+| Stock 318045-02 | 107,276,553 | 428,534,395 | baseline |
+| Both sides only | 111,473,537 | 449,196,194 | +4.82% |
+| Directory only | 107,051,898 | 423,784,321 | -1.11% |
+| Both sides + directory | 111,011,147 | 441,255,474 | +2.97% |
 
 Image SHA-256: `2a97c071c1f71a76e44e7443bab6111c22c96d0840eb02139103521247d005d1`.
 The script prints the shuffled filename, directory track/sector, payload

@@ -80,7 +80,10 @@ if game:
                 assert 0 < len(prg)-2 <= 0xa000-0x0800
                 files.append((name, ts, prg[2:]))
     assert len(files) == 16
-    random.Random(1581).shuffle(files)
+    startup, gameplay = files[:2], files[2:]
+    assert [name for name, _, _ in startup] == [b"TURRICAN II", b"TURRICAN 2 INTRO"]
+    random.Random(1581).shuffle(gameplay)
+    files = startup + gameplay
     for variant, rom in roms.items():
         monitor = [f'load "{work}/bench.prg" 0', 'break c003']
         for i, (name, ts, data) in enumerate(files):
@@ -97,7 +100,8 @@ if game:
             assert int(hi + lo, 16) == 0x0800 + len(data), (variant, name)
             assert (work / f"{variant}-{i}.bin").read_bytes() == data, (variant, name)
             print(variant, name.decode(), ts, len(data), int(times[i]), sep="\t")
-        print(f"{variant} total: {sum(map(int, times)):,}", flush=True)
+        print(f"{variant} startup: {sum(map(int, times[:len(startup)])):,}; "
+              f"gameplay: {sum(map(int, times[len(startup):])):,}", flush=True)
     assert image.read_bytes() == raw
     raise SystemExit
 
