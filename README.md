@@ -125,6 +125,25 @@ SAVE/readback and SCRATCH. They swap disks with identical IDs, create and
 format a partition, return to the root, initialize and reset the drive,
 and exercise missing-file and no-disk errors. Measurements apply to VICE.
 
+### Random file reads and disk swaps
+
+Run `python3 tests/random-read.py` from the repository root. It issues the
+same 32 KERNAL LOADs, sampled without replacement (seed 1581), from a
+directory of 160 distinct 512-byte files. Total emulated C64 cycles:
+
+| ROM | Cycles for 32 LOADs | Time vs. stock |
+|---|---:|---:|
+| Stock 318045-02 | 59,494,138 | baseline |
+| Both sides only (source at `9707692`) | 71,011,333 | +19.4% |
+| Directory only | 47,744,816 | −19.7% |
+| Both sides + directory | 63,670,030 | +7.0% |
+
+After timing, each ROM underwent four immediate disk swaps (A→B→A→B→A).
+Both images have ID 81 and identical filenames and sizes. All file contents
+differ between images, and half the names point to different file chains.
+The first LOAD after each swap repeats the last filename from the previous
+disk. All 42 payloads per ROM matched their expected 512 bytes.
+
 ### Historical full-cylinder measurements
 
 #### https://www.c64-wiki.com/wiki/Comparison_of_fast_loaders
