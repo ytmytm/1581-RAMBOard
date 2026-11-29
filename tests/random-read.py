@@ -29,13 +29,9 @@ assemble(root / "tests/read-bench.asm", work, "-o", work / "bench.prg", *(["-def
 for variant in ["cylinder", "directory", "combined"]:
     out = work / variant
     out.mkdir()
-    src = root / "rampatch.asm"
-    if variant == "cylinder":
-        # Last committed cylinder-only source, before directory caching.
-        src = out / "rampatch.asm"
-        src.write_bytes(subprocess.check_output(["git", "show", "9707692:rampatch.asm"]))
-        (out / "rom").symlink_to(stock.parent)
-    assemble(src, out, *(["-define", "FULL_CYLINDER"] if variant == "combined" else []))
+    flags = {"cylinder": ["-define", "CYLINDER_ONLY"], "directory": [],
+             "combined": ["-define", "FULL_CYLINDER"]}
+    assemble(root / "rampatch.asm", out, *flags[variant])
     roms[variant] = out / "1581-318045-02-patched.bin"
 
 def run_vice(rom, variant, image, monitor):

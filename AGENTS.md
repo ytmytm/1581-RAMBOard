@@ -4,7 +4,7 @@
 
 - Rozszerzamy RAM Commodore 1581 z 8 KB do 16 KB: dodatkowe `$2000-$3FFF`.
 - Celem patcha ROM jest mierzalna poprawa ogólnej wydajności operacji DOS, analogicznie do projektów 1541/1571/1551 w katalogu nadrzędnym. Wystarczy skuteczny cache katalogu; cache danych nie jest wymagany.
-- Aktywny `rampatch.asm` domyślnie buforuje 31 sektorów ścieżki katalogu. Opcja KickAss `-define FULL_CYLINDER` łączy cache obu stron z 11 sektorami katalogu. Kopie `rampatch copy*.asm` to lokalne, niedokończone warianty; nie przywracaj ich automatycznie i nie odtwarzaj ich historii.
+- Aktywny `rampatch.asm` domyślnie buforuje 31 sektorów ścieżki katalogu. Opcja KickAss `-define FULL_CYLINDER` łączy cache obu stron z 11 sektorami katalogu; `-define CYLINDER_ONLY` włącza wyłącznie cache obu stron. Kopie `rampatch copy*.asm` to lokalne, niedokończone warianty; nie przywracaj ich automatycznie i nie odtwarzaj ich historii.
 - Stock ROM już buforuje jedną stronę w `$0C00-$1FFF`. Odczyt obu stron przy każdym chybieniu może spowalniać pracę. Nie traktuj deklaracji przyspieszenia w istniejącym README jako wyników potwierdzonych testem.
 - Porównuj warianty przez `tests/read-bench.sh`. Zmierzone wyniki i zakres testów są w README.
 
@@ -13,7 +13,6 @@
 - `rampatch.asm` jest źródłem patcha; używaj KickAssemblera (`tools/KickAss.jar`) i istniejącego Makefile.
 - `make` / `make all` buduje stock `1581-318045-02-patched.bin` z `rom/1581-rom.318045-02.bin`.
 - `make jiffy` wymaga prywatnego `rom/JiffyDOS_1581.bin`; nie dodawaj ROM-ów JiffyDOS ani ich pochodnych do Gita.
-- Obecna reguła `rampatch.prg` faktycznie emituje ROM przez `outBin`, a nie plik PRG. Nie używaj istnienia PRG jako dowodu poprawnego builda.
 - `src/AAY1581.TXT` zawiera komentowany listing ROM i opis RAM; `DOS_1581/` zawiera źródła DOS, a `aay1581/` archiwa dokumentacji. Adresy hooków i konwencje wywołań weryfikuj w listingu i rzeczywistym ROM.
 - Dokumenty `doc/` opisują także stare propozycje. Odróżniaj plan i analizę statyczną od wyników testów.
 

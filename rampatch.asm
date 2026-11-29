@@ -1,15 +1,21 @@
-// Directory sectors are retained on demand. Use -define FULL_CYLINDER to also prefetch both sides.
-// Configuration: which ROM to patch (uncomment exactly one)
-#define ROM1581_318045_02
-// #define ROM1581_JIFFYDOS
-
-/////////////////////////////////////
-
-#if !ROM1581_318045_02 && !ROM1581_JIFFYDOS
-.error "Define ROM1581_318045_02, ROM1581_318045_01, or ROM1581_JIFFYDOS"
+// Cache selection: default = directory; FULL_CYLINDER = both sides + directory;
+// CYLINDER_ONLY = both sides without the directory hooks.
+#if FULL_CYLINDER && CYLINDER_ONLY
+.error "Choose only one cylinder mode"
+#endif
+#if CYLINDER_ONLY
+#define FULL_CYLINDER
 #endif
 
-.var patchSegments = "Base,PatchABBC,PatchAF8B,Directory,Scan,Lookup,Fill,Media,AutoInit,MediaStep"
+// Supply -define ROM1581_JIFFYDOS to patch a local JiffyDOS drive ROM.
+#if !ROM1581_JIFFYDOS
+#define ROM1581_318045_02
+#endif
+
+.var patchSegments = "Base,PatchABBC,PatchAF8B"
+#if !CYLINDER_ONLY
+.eval patchSegments += ",Directory,Scan,Lookup,Fill,Media,AutoInit,MediaStep"
+#endif
 #if FULL_CYLINDER
 .eval patchSegments += ",PatchCB92,PatchCF5A,PatchCF15,PatchDispatch,PatchC9exit,PatchC6exit,PatchC129,PatchC571,PatchC59E,PatchCAE1,MainPatch"
 #endif
@@ -225,6 +231,7 @@ VerifyBoth:
 		.pc = $AF8B "Disable additive ROM checksum"
 		bne *+2
 
+#if !CYLINDER_ONLY
 #if FULL_CYLINDER
 .const FirstPage = $34
 #else
@@ -389,3 +396,4 @@ originalCopy:
     ldy #0
     ldx #1
     jmp $d558
+#endif
