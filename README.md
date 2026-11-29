@@ -55,6 +55,7 @@ Install Java, GNU Make and [KickAssembler](https://theweb.dk/KickAssembler/).
 Place `KickAss.jar` in `tools/`. From the project root:
 
 ```sh
+make help     # list targets, options and examples
 make          # Commodore DOS, directory cache
 make jiffy    # JiffyDOS, directory cache
 ```
@@ -106,10 +107,10 @@ git -C vice apply ../vice-1581-ram-expansion.patch
 make vice-build
 ```
 
-Place a disposable `test.d81` in the project root and run `make run` or
-`make run-jiffy`. Both targets select a true 1581 at device 8 and enable
+Use `make run DISK=mydisk.d81` or `make run-jiffy DISK=mydisk.d81`
+with a disposable disk image. The default is `test.d81`. Both targets select a true 1581 at device 8 and enable
 `-drive8ram2000`. For the automated read, write and disk-swap checks run
-`tests/read-bench.sh`. The [benchmark instructions](PERFORMANCE-TEST.md#reproducing-the-measurements)
+`make test`. The [benchmark instructions](PERFORMANCE-TEST.md#reproducing-the-measurements)
 also cover random access and the optional Turrican II image.
 
 ### Historical full-cylinder measurements

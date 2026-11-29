@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")/.."
 d=$(mktemp -d)
 echo "VICE logs and disk image: $d"
-make 1581-318045-02-patched.bin
+make CACHE=directory 1581-318045-02-patched.bin
 java -jar tools/KickAss.jar tests/read-bench.asm -odir "$d" -o "$d/bench.prg" >/dev/null
 python3 -c 'import sys;open(sys.argv[1],"wb").write(bytes([0,64])+bytes(range(256))*64)' "$d/payload"
 vice/vice/src/c1541 -format bench,81 d81 "$d/test.d81" -write "$d/payload" payload

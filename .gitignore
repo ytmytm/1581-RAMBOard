@@ -16,10 +16,8 @@ rampatch copy*.asm
 rampatch.asm.jiffy.tmp
 .source.txt
 
-# Local disk images and unrelated emulator patch
+# Local disk images
 *.d81
-vice-1551-ram-expansion.patch
-_storage_emulated_0_Android_data_com.miui.gallery_cache_SecurityShare_1772394443648.jpg
 
 # Local test output
 __pycache__/
@@ -34,5 +32,3 @@ core.*
 /src/AAY1581.TXT
 /info.txt
 /speed-test-fixed.prg
-/doc/PLAN_FULL_TRACK_CACHE.md
-/doc/MODYFIKACJE_FULL_TRACK_CACHE.md
