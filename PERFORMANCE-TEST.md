@@ -79,6 +79,99 @@ The historical all-file shuffle used the same command at revision `6a30f1d`.
 Game image SHA-256: `2a97c071c1f71a76e44e7443bab6111c22c96d0840eb02139103521247d005d1`.
 Historical screenshots for other C64/drive ROM combinations are [in the README](README.md#historical-full-cylinder-measurements).
 
+## 64'er Floppy-Speed-Test
+
+The following are new PAL VICE runs of the 64'er-Magazin **Floppy-Speed-Test**.
+Each run used the same 1581 with 8 KiB expansion enabled, a fresh copy of
+the same writable D81, and the full test including formatting. The four
+columns in each table vary only the drive ROM patch. “Unpatched” means the
+original ROM of the drive family named above that table.
+
+Each cell shows **time (minutes:seconds.tenths) / the program's factor**.
+Shorter times and higher factors are better. The last row is the overall
+factor displayed by the program. These are the program's rounded readings;
+the KERNAL LOAD tables elsewhere in this report use the VICE cycle stopwatch.
+
+### Commodore C64 KERNAL, Commodore 1581 ROM
+
+| Operation | Unpatched | Directory only | Cylinder only | Combined |
+|---|---:|---:|---:|---:|
+| Format | 01:37.5 / 0.76 | 01:37.5 / 0.76 | 01:37.5 / 0.76 | 01:37.5 / 0.76 |
+| Program SAVE | 01:10.3 / 1.95 | 01:10.3 / 1.95 | 01:11.3 / 1.92 | 01:11.5 / 1.92 |
+| Program LOAD | 01:40.9 / 1.26 | 01:40.8 / 1.26 | 01:45.4 / 1.2 | 01:45.4 / 1.2 |
+| SEQ write | 00:39.4 / 2.18 | 00:39.4 / 2.18 | 00:40.1 / 2.14 | 00:40.2 / 2.14 |
+| SEQ read | 00:58.9 / 1.29 | 00:58.9 / 1.29 | 01:00.9 / 1.25 | 01:00.9 / 1.25 |
+| REL create | 00:17.8 / 6.63 | 00:17.5 / 6.74 | 00:25.8 / 4.59 | 00:25.1 / 4.7 |
+| Validate | 00:11.9 / 5.55 | 00:11.3 / 5.84 | 00:13.5 / 4.89 | 00:12.4 / 5.32 |
+| Scratch files | 00:13.8 / 5 | 00:13.8 / 5 | 00:16.9 / 4.08 | 00:16.9 / 4.08 |
+| Data transfer | 01:05.0 / 1.11 | 01:05.0 / 1.11 | 01:05.0 / 1.11 | 01:05.0 / 1.11 |
+| **64'er-Faktor** | 2.7 | 2.8 | 2.4 | 2.4 |
+
+### Commodore C64 KERNAL, JiffyDOS 1581 ROM
+
+| Operation | Unpatched | Directory only | Cylinder only | Combined |
+|---|---:|---:|---:|---:|
+| Format | 01:37.5 / 0.76 | 01:37.5 / 0.76 | 01:37.5 / 0.76 | 01:37.5 / 0.76 |
+| Program SAVE | 01:10.3 / 1.95 | 01:10.3 / 1.95 | 01:11.4 / 1.92 | 01:11.4 / 1.92 |
+| Program LOAD | 01:40.9 / 1.26 | 01:40.9 / 1.26 | 01:45.4 / 1.2 | 01:45.3 / 1.21 |
+| SEQ write | 00:39.4 / 2.18 | 00:39.5 / 2.18 | 00:40.2 / 2.14 | 00:40.2 / 2.14 |
+| SEQ read | 00:58.9 / 1.29 | 00:58.9 / 1.29 | 01:00.9 / 1.25 | 01:00.9 / 1.25 |
+| REL create | 00:17.8 / 6.63 | 00:17.5 / 6.74 | 00:25.7 / 4.61 | 00:25.0 / 4.72 |
+| Validate | 00:11.9 / 5.55 | 00:11.3 / 5.84 | 00:13.5 / 4.89 | 00:12.4 / 5.32 |
+| Scratch files | 00:13.8 / 5 | 00:13.7 / 5.04 | 00:16.9 / 4.08 | 00:16.9 / 4.08 |
+| Data transfer | 01:05.0 / 1.11 | 01:05.1 / 1.11 | 01:05.0 / 1.11 | 01:05.0 / 1.11 |
+| **64'er-Faktor** | 2.7 | 2.8 | 2.4 | 2.4 |
+
+### JiffyDOS C64 KERNAL, Commodore 1581 ROM
+
+| Operation | Unpatched | Directory only | Cylinder only | Combined |
+|---|---:|---:|---:|---:|
+| Format | 01:37.5 / 0.76 | 01:37.5 / 0.76 | 01:37.5 / 0.76 | 01:37.5 / 0.76 |
+| Program SAVE | 01:25.2 / 1.61 | 01:25.2 / 1.61 | 01:26.3 / 1.59 | 01:26.3 / 1.59 |
+| Program LOAD | 01:41.0 / 1.26 | 01:41.0 / 1.26 | 01:45.6 / 1.2 | 01:45.6 / 1.2 |
+| SEQ write | 00:48.2 / 1.78 | 00:48.2 / 1.78 | 00:49.0 / 1.76 | 00:49.0 / 1.76 |
+| SEQ read | 00:58.8 / 1.29 | 00:58.8 / 1.29 | 01:00.8 / 1.25 | 01:00.7 / 1.25 |
+| REL create | 00:17.8 / 6.63 | 00:17.4 / 6.78 | 00:25.7 / 4.61 | 00:25.1 / 4.7 |
+| Validate | 00:11.9 / 5.55 | 00:11.3 / 5.84 | 00:13.5 / 4.89 | 00:12.4 / 5.32 |
+| Scratch files | 00:13.8 / 5 | 00:13.8 / 5 | 00:16.9 / 4.08 | 00:16.9 / 4.08 |
+| Data transfer | 01:05.6 / 1.1 | 01:05.6 / 1.1 | 01:05.6 / 1.1 | 01:05.6 / 1.1 |
+| **64'er-Faktor** | 2.6 | 2.7 | 2.3 | 2.3 |
+
+### JiffyDOS C64 KERNAL, JiffyDOS 1581 ROM
+
+| Operation | Unpatched | Directory only | Cylinder only | Combined |
+|---|---:|---:|---:|---:|
+| Format | 01:37.5 / 0.76 | 01:37.5 / 0.76 | 01:37.5 / 0.76 | 01:37.5 / 0.76 |
+| Program SAVE | 00:27.4 / 5 | 00:27.4 / 5 | 00:28.5 / 4.81 | 00:28.5 / 4.81 |
+| Program LOAD | 00:08.6 / 14.77 | 00:08.6 / 14.77 | 00:09.1 / 13.96 | 00:09.2 / 13.8 |
+| SEQ write | 00:14.0 / 6.14 | 00:13.9 / 6.19 | 00:14.6 / 5.89 | 00:14.6 / 5.89 |
+| SEQ read | 00:08.0 / 9.5 | 00:08.0 / 9.5 | 00:08.4 / 9.05 | 00:08.4 / 9.05 |
+| REL create | 00:17.7 / 6.67 | 00:17.5 / 6.74 | 00:24.7 / 4.78 | 00:24.2 / 4.88 |
+| Validate | 00:12.0 / 5.5 | 00:11.4 / 5.79 | 00:13.5 / 4.89 | 00:12.4 / 5.32 |
+| Scratch files | 00:13.7 / 5.04 | 00:13.8 / 5 | 00:16.9 / 4.08 | 00:16.9 / 4.08 |
+| Data transfer | 00:11.2 / 6.43 | 00:11.2 / 6.43 | 00:11.2 / 6.43 | 00:11.2 / 6.43 |
+| **64'er-Faktor** | 6.9 | 7 | 6.4 | 6.4 |
+
+**Reading the results.** Compare cache modes within a table to keep the
+IEC protocol and host KERNAL fixed. For directory lookup after file reads
+and immediate disk swaps, see the dedicated workloads above. The four
+[historical screenshots](README.md#historical-full-cylinder-measurements)
+come from earlier runs and may show different values.
+
+**Screen capture method.** Build all three cache modes for both drive ROMs.
+Use the patched VICE binary, default PAL settings, true drive 8, the selected
+C64 KERNAL and drive ROM, and a disposable copy of the blank image. The
+benchmark formats the attached disk. At the C64 keyboard input loop
+(`$E5CD`), load the PRG through the monitor and start its full-test entry
+at `$0822`. At the RETURN prompt (`$083B`), place `$0D` at `$0277` and
+set `$C6` to 1. Continue to the final RTS at `$0AC9`, after the score is
+printed. Read `$0400–$07E7` as 25 rows of 40 mixed-case C64 screen codes.
+
+Local benchmark inputs (SHA-256):
+
+- `speed-test-fixed.prg`: `4356b3c3f97e88a6ccb56ddea7714725868abf1e93fa717779e5a8db437cffba`
+- `speedempty.d81`: `b5b50fa6e17cd2d7fc8f2f714812b01353bfd60b630ba4753e1f092faac8db6d`
+
 ## Individual LOAD timings
 
 Rows follow the actual access order. All timing columns are emulated C64 cycles.
