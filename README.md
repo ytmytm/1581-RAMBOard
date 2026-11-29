@@ -17,9 +17,9 @@ writes still use the drive's original track buffer.
 
 In VICE, returning to a small directory after loading a file took 59% less
 time than with stock firmware. Shuffled reads of 512-byte files took 19.75%
-less time; for 12 KiB files the saving was 1.62%. On the Turrican II disk,
-loading the 14 remaining files after startup took 1.11% less time. The
-first directory listing on the small test disk took 2.74% longer. See the
+less time; for 12 KiB files the saving was 1.61%. On the Turrican II disk,
+loading the 14 remaining files after startup took 1.09% less time. The
+first directory listing on the small test disk took 2.71% longer. See the
 [performance report](PERFORMANCE-TEST.md) for measurements and test conditions.
 
 ## Hardware
