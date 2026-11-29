@@ -127,9 +127,25 @@ and exercise missing-file and no-disk errors. Measurements apply to VICE.
 
 ### Random file reads and disk swaps
 
-Run `python3 tests/random-read.py` from the repository root. It issues the
-same 32 KERNAL LOADs, sampled without replacement (seed 1581), from a
-directory of 160 distinct 512-byte files. Total emulated C64 cycles:
+Run `python3 tests/random-read.py` from the repository root. The benchmark
+selects one file from each of 20 directory sectors, including entries 20
+and 40, and shuffles their LOAD order with seed 1581. Each timed file has
+12 KiB of payload. Short filler files bring the directory to 160 entries.
+Before starting VICE the test follows the on-disk directory and file links
+on both images, verifies the payloads and checks that every measured file
+occupies 49 blocks, spans at least two cylinders and uses both sides.
+The measured entries cover T40/S3–S22. On image A, entry 20 (`F019`) is at T40/S5 and entry 40 (`F039`) at T40/S7.
+
+| ROM | Cycles for 20 × 12 KiB LOADs | Time vs. stock |
+|---|---:|---:|
+| Stock 318045-02 | 493,658,953 | baseline |
+| Both sides only | 518,914,703 | +5.12% |
+| Directory only | 485,684,256 | -1.62% |
+| Both sides + directory | 515,188,427 | +4.36% |
+
+The earlier short-file workload used 32 random LOADs from 160 distinct
+512-byte files. Their entries occupied 16 directory sectors and each file
+used three blocks. Its results, in emulated C64 cycles, were:
 
 | ROM | Cycles for 32 LOADs | Time vs. stock |
 |---|---:|---:|
@@ -138,11 +154,12 @@ directory of 160 distinct 512-byte files. Total emulated C64 cycles:
 | Directory only | 47,744,816 | −19.7% |
 | Both sides + directory | 63,670,030 | +7.0% |
 
-After timing, each ROM underwent four immediate disk swaps (A→B→A→B→A).
-Both images have ID 81 and identical filenames and sizes. All file contents
-differ between images, and half the names point to different file chains.
+After the timed reads, the benchmark performs four immediate disk swaps (A→B→A→B→A).
+Both images have ID 81 and matching filenames and sizes. File contents
+differ between images, and half the names are exchanged in adjacent pairs.
 The first LOAD after each swap repeats the last filename from the previous
-disk. All 42 payloads per ROM matched their expected 512 bytes.
+disk. The test verifies the full 12 KiB after each LOAD, including the ten extra
+LOADs used to warm and probe the caches across the swaps.
 
 ### Historical full-cylinder measurements
 
