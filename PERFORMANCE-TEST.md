@@ -98,6 +98,38 @@ After SAVE and SCRATCH, the 160-file directory listings matched the stock listin
 
 Each synthetic shuffled run continued with ten additional LOADs covering warm-up and four immediate swaps (A→B→A→B→A). Both disks used ID 81 and matching names and sizes, with different contents and half the names exchanged in adjacent pairs. The first LOAD after each swap repeated the last filename. All **168 short-file payloads** and **120 long-file payloads** matched the expected disk and file across the four ROMs. All 64 game payloads and their KERNAL end addresses were verified in each of the two Turrican II experiments. The swap probes are excluded from the performance totals.
 
+### Native CBM partitions
+
+The dedicated partition regression uses a fresh D81 per ROM, creates P
+at T1/S0 and Q at T8/S0, each 240 logical blocks long, selects each with
+`/0:P` or `/0:Q`, and formats it with `N:PVOL,81` or `N:QVOL,81`.
+Creation uses the native binary parameters. For example, P is created
+by the bytes `2f 30 3a 50 2c 01 00 f0 00 2c 43`.
+
+The root and both partitions contain a 16 KiB file named SAME with
+different contents. Each partition also receives a second 16 KiB file.
+The test checks SAVE/LOAD byte for byte, directory contents, alternating
+P/root/Q selections, SCRATCH within P, initialization, drive reset and
+re-entry to Q after reset. Initialization returns to the root, matching
+the unpatched drive ROM. The checks include DOS status-channel reads
+after every operation.
+
+| Drive ROM | Original | Directory cache | Combined cache |
+|---|---|---|---|
+| Commodore 318045-02 | PASS | PASS | PASS |
+| JiffyDOS 1581 | PASS | PASS | PASS |
+
+Each configuration passed 41 DOS status checks and 17 payload/directory
+checks in true-drive VICE with expansion RAM enabled. The directories
+were confirmed at T1/S3 and T8/S3 in the resulting images. These are
+compatibility tests of two sibling partitions. Nested partitions and
+hardware operation were outside this test.
+
+Run `python3 tests/partitions.py` for Commodore DOS, or add `--jiffy`
+to include your private `rom/JiffyDOS_1581.bin`. The script assembles the
+patched ROMs, creates disposable images and retains monitor logs and
+read-back data in the printed temporary directory.
+
 ## Reproducing the measurements
 
 Run from the project root with the patched VICE build and KickAssembler available:

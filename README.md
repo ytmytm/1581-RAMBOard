@@ -111,7 +111,10 @@ make vice-build
 Use `make run DISK=mydisk.d81` or `make run-jiffy DISK=mydisk.d81`
 with a disposable disk image. The default is `test.d81`. Both targets select a true 1581 at device 8 and enable
 `-drive8ram2000`. For the automated read, write and disk-swap checks run
-`make test`. The [benchmark instructions](PERFORMANCE-TEST.md#reproducing-the-measurements)
+`make test`. For native CBM partition checks, run
+`python3 tests/partitions.py`, or `python3 tests/partitions.py --jiffy`
+to include your private JiffyDOS ROM. These tests use disposable images.
+The [benchmark instructions](PERFORMANCE-TEST.md#reproducing-the-measurements)
 also cover random access and the optional Turrican II image.
 
 The [Floppy-Speed-Test results](PERFORMANCE-TEST.md#64er-floppy-speed-test) compare all four cache configurations with Commodore and JiffyDOS ROMs.
