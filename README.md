@@ -5,6 +5,14 @@ An 8 KiB RAM expansion and a directory-cache ROM patch for the Commodore
 adapter PCB. The firmware supports Commodore DOS 318045-02 and JiffyDOS
 for the 1581.
 
+With the default directory cache, VICE benchmarks measured **about 20%
+less average LOAD time for 512-byte files** and **1–2% less for larger
+files** compared with the stock ROM. The measured savings were 19.75%
+for shuffled 512-byte files, 1.61% for shuffled 12 KiB files, and 1.09%
+for Turrican II's files after startup. Gains depend on file size and
+access order. See the [performance report](PERFORMANCE-TEST.md) for the
+workloads and full results.
+
 <img src="1581-16k-RAM.jpg" width="640" alt="62256 SRAM installed at U3 in a 1581 replica, wired to the U6 address decoder">
 
 ## What you get
