@@ -3,7 +3,7 @@
 
 CACHE ?= directory
 KICKASS_JAR ?= tools/KickAss.jar
-DISK ?= test.d81
+DISK ?= tests/fixtures/test.d81
 
 ifeq ($(CACHE),directory)
 OUT := build/directory
@@ -31,7 +31,7 @@ DRIVE_FLAGS := -drive8type 1581 -drive8truedrive -drive8ram2000
 help: ## Show targets, build options and examples.
 	@printf '1581 RAMBOard — build and test the drive ROM\n\nTargets:\n'
 	@awk -F ':.*## ' '/^[a-z][a-z0-9-]*:.*## / {printf "  %-13s %s\n", $$1, $$2}' $(firstword $(MAKEFILE_LIST))
-	@printf '\nOptions:\n  CACHE         directory (default), cylinder or combined\n  DISK          D81 image for run targets (default: test.d81)\n  KICKASS_JAR   KickAssembler JAR for ROM builds (default: tools/KickAss.jar)\n\nExamples:\n  make\n  make jiffy CACHE=combined\n  make run CACHE=cylinder DISK=mydisk.d81\n'
+	@printf '\nOptions:\n  CACHE         directory (default), cylinder or combined\n  DISK          D81 image for run targets (default: tests/fixtures/test.d81)\n  KICKASS_JAR   KickAssembler JAR for ROM builds (default: tools/KickAss.jar)\n\nExamples:\n  make\n  make jiffy CACHE=combined\n  make run CACHE=cylinder DISK=mydisk.d81\n'
 
 all: $(PATCHED) ## Build the Commodore DOS ROM (default target).
 jiffy: $(PATCHED_JIFFY) ## Build from your own rom/JiffyDOS_1581.bin.

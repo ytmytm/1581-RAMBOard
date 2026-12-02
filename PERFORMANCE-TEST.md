@@ -139,9 +139,9 @@ Run from the project root with the patched VICE build and KickAssembler availabl
 | Directory, 16 KiB file, file 160 and directory after SAVE/SCRATCH | `make test` (stock, directory and combined); for cylinder use the same sequence with the `CACHE=cylinder` ROM |
 | Shuffled 512-byte files | `git show 19fdd01:tests/random-read.py \| python3 -` |
 | Shuffled 12 KiB files | `python3 tests/random-read.py` |
-| Turrican II, startup followed by gameplay | `python3 tests/random-read.py --game-image Turrican_2_1992_Rainbow_Arts.d81` |
+| Turrican II, startup followed by gameplay | `python3 tests/random-read.py --game-image tests/fixtures/Turrican_2_1992_Rainbow_Arts.d81` |
 
-To reproduce the all-file shuffle, run `git show 6a30f1d:tests/random-read.py | python3 - --game-image Turrican_2_1992_Rainbow_Arts.d81` from the current checkout. The historical scripts supply the workload and build the directory-cache variants from the current source.
+To reproduce the all-file shuffle, run `git show 6a30f1d:tests/random-read.py | python3 - --game-image tests/fixtures/Turrican_2_1992_Rainbow_Arts.d81` from the current checkout. The historical scripts supply the workload and build the directory-cache variants from the current source.
 
 Game image SHA-256: `2a97c071c1f71a76e44e7443bab6111c22c96d0840eb02139103521247d005d1`.
 
@@ -233,8 +233,8 @@ printed. Read `$0400–$07E7` as 25 rows of 40 mixed-case C64 screen codes.
 
 Local benchmark inputs (SHA-256):
 
-- `speed-test-fixed.prg`: `4356b3c3f97e88a6ccb56ddea7714725868abf1e93fa717779e5a8db437cffba`
-- `speedempty.d81`: `b5b50fa6e17cd2d7fc8f2f714812b01353bfd60b630ba4753e1f092faac8db6d`
+- `tests/fixtures/speed-test-fixed.prg`: `4356b3c3f97e88a6ccb56ddea7714725868abf1e93fa717779e5a8db437cffba`
+- `tests/fixtures/speedempty.d81`: `b5b50fa6e17cd2d7fc8f2f714812b01353bfd60b630ba4753e1f092faac8db6d`
 
 ## Individual LOAD timings
 

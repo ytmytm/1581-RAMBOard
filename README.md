@@ -109,7 +109,7 @@ make vice-build
 ```
 
 Use `make run DISK=mydisk.d81` or `make run-jiffy DISK=mydisk.d81`
-with a disposable disk image. The default is `test.d81`. Both targets select a true 1581 at device 8 and enable
+with a disposable disk image. The default is the local `tests/fixtures/test.d81`. Both targets select a true 1581 at device 8 and enable
 `-drive8ram2000`. For the automated read, write and disk-swap checks run
 `make test`. For native CBM partition checks, run
 `python3 tests/partitions.py`, or `python3 tests/partitions.py --jiffy`
