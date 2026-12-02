@@ -132,7 +132,10 @@ read-back data in the printed temporary directory.
 
 ## Reproducing the measurements
 
-Run from the project root with the patched VICE build and KickAssembler available:
+Run from the project root with the patched VICE build and KickAssembler available.
+The directory, partition and synthetic random-read tests generate their own
+images and payloads. Supply your own game image for the Turrican II workload
+using `--game-image`; `tests/fixtures/` holds local inputs and is ignored by Git.
 
 | Workload | Command or historical revision |
 |---|---|
@@ -231,7 +234,9 @@ at `$0822`. At the RETURN prompt (`$083B`), place `$0D` at `$0277` and
 set `$C6` to 1. Continue to the final RTS at `$0AC9`, after the score is
 printed. Read `$0400–$07E7` as 25 rows of 40 mixed-case C64 screen codes.
 
-Local benchmark inputs (SHA-256):
+Supply a local copy of the benchmark PRG and a disposable blank D81 to
+repeat this test. The inputs used for these measurements had the following
+SHA-256 hashes:
 
 - `tests/fixtures/speed-test-fixed.prg`: `4356b3c3f97e88a6ccb56ddea7714725868abf1e93fa717779e5a8db437cffba`
 - `tests/fixtures/speedempty.d81`: `b5b50fa6e17cd2d7fc8f2f714812b01353bfd60b630ba4753e1f092faac8db6d`

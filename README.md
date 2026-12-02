@@ -113,9 +113,16 @@ with a disposable disk image. The default is the local `tests/fixtures/test.d81`
 `-drive8ram2000`. For the automated read, write and disk-swap checks run
 `make test`. For native CBM partition checks, run
 `python3 tests/partitions.py`, or `python3 tests/partitions.py --jiffy`
-to include your private JiffyDOS ROM. These tests use disposable images.
+to include your private JiffyDOS ROM. These tests generate their own disposable images and payloads, as does
+`python3 tests/random-read.py`. They require the patched VICE build,
+KickAssembler, Python 3 and Java.
 The [benchmark instructions](PERFORMANCE-TEST.md#reproducing-the-measurements)
 also cover random access and the optional Turrican II image.
+
+For the Turrican II benchmark, supply your own D81 using `--game-image`.
+The 64'er benchmark additionally requires a local copy of
+`speed-test-fixed.prg` and a disposable blank D81. Local benchmark inputs
+can be kept in the Git-ignored `tests/fixtures/` directory.
 
 The [Floppy-Speed-Test results](PERFORMANCE-TEST.md#64er-floppy-speed-test) compare all four cache configurations with Commodore and JiffyDOS ROMs.
 
