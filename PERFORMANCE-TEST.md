@@ -6,6 +6,12 @@ The directory-only ROM gave the shortest total time in the shuffled workloads. R
 
 All four configurations used a PAL C64 with the stock KERNAL, true 1581 drive emulation, and 8 KiB of expansion RAM at `$2000–$3FFF`. The patched VICE build is based on `157e7449f59c871687838986c3979f5abccd2b68`. The monitor stopwatch counted emulated C64 cycles around each KERNAL LOAD, including IEC transfer. Each ROM started a workload fresh and retained drive state between LOADs. Lower cycle counts are faster. Percentages give the change in elapsed time relative to stock for the same workload.
 
+Cycle tables end with totals and a time factor calculated as the column total
+divided by the stock total. Stock is 1.000, values below 1 are faster and
+values above 1 are slower. Factors use sums of cycles, including each
+operation in the table once. Swap probes have their own totals. The separate
+directory-only write experiment has no stock baseline, so it shows totals only.
+
 | ROM label | Drive behavior |
 |---|---|
 | Stock | Commodore 318045-02; standard one-side track buffer |
@@ -27,19 +33,23 @@ The first three rows are consecutive operations on a D81 with one 16 KiB file. T
 | Second LOAD of file 160 | 1,090,650 | 1,274,659 | 227,671 | 1,250,461 |
 | Large directory after SAVE | 10,944,501 | 10,230,505 | 10,925,228 | 11,938,486 |
 | Large directory after SCRATCH | 10,645,335 | 11,901,296 | 10,154,846 | 11,881,463 |
+| **Total cycles** | **56,011,152** | **58,707,483** | **54,322,978** | **59,045,188** |
+| **Time factor vs. stock** | **1.000** | **1.048** | **0.970** | **1.054** |
 
 The second listing took 58.88% less time than stock in directory-only mode. For file 160, combined mode took 14.65% longer than stock. After SCRATCH, directory-only mode listed the large directory in 4.61% less time than stock.
 
-With the stock C64 KERNAL and a JiffyDOS drive ROM, the same sequence produced the following cycle counts.
+With the stock C64 KERNAL and a JiffyDOS drive ROM, the same sequence produced the following cycle counts. The baseline column repeats the unpatched Commodore ROM measurements for these operations.
 
-| Operation | JiffyDOS directory | JiffyDOS combined |
-|---|---:|---:|
-| First directory | 1,020,487 | 1,217,959 |
-| 16 KiB PRG | 31,795,705 | 32,534,768 |
-| Directory after PRG | 220,123 | 219,494 |
-| Second LOAD of file 160 | 227,975 | 1,274,625 |
-| Large directory after SAVE | 10,945,842 | 11,938,470 |
-| Large directory after SCRATCH | 10,166,646 | 11,881,406 |
+| Operation | Commodore stock cycles | JiffyDOS directory | JiffyDOS combined |
+|---|---:|---:|---:|
+| First directory | 993,987 | 1,020,487 | 1,217,959 |
+| 16 KiB PRG | 31,800,795 | 31,795,705 | 32,534,768 |
+| Directory after PRG | 535,884 | 220,123 | 219,494 |
+| Second LOAD of file 160 | 1,090,650 | 227,975 | 1,274,625 |
+| Large directory after SAVE | 10,944,501 | 10,945,842 | 11,938,470 |
+| Large directory after SCRATCH | 10,645,335 | 10,166,646 | 11,881,406 |
+| **Total cycles** | **56,011,152** | **54,376,778** | **59,066,722** |
+| **Time factor vs. stock** | **1.000** | **0.971** | **1.055** |
 
 A separate directory-only run started each disk with a directory LOAD, a file LOAD (the 16 KiB PRG or F159), and a second directory LOAD. The monitor then timed SAVE, a directory listing, SCRATCH and another listing.
 
@@ -49,6 +59,7 @@ A separate directory-only run started each disk with a directory LOAD, a file LO
 | Directory after SAVE | 285,647 | 10,885,617 |
 | SCRATCH NEW | 1,130,762 | 2,017,998 |
 | Directory after SCRATCH | 220,260 | 10,103,530 |
+| **Total cycles** | **3,842,055** | **26,891,092** |
 
 ## Shuffled file access
 
@@ -59,6 +70,8 @@ Every ROM used the same file order within each workload (random seed 1581). The 
 | 32 × 512 B | 59,494,138 | 71,011,333 (+19.36%) | 47,745,298 (-19.75%) | 63,669,051 (+7.02%) |
 | 20 × 12 KiB | 493,658,953 | 518,914,703 (+5.12%) | 485,721,907 (-1.61%) | 515,189,590 (+4.36%) |
 | Turrican II, historical all-file shuffle | 535,949,540 | 561,706,616 (+4.81%) | 530,669,779 (-0.99%) | 552,988,809 (+3.18%) |
+| **Total cycles** | **1,089,102,631** | **1,151,632,652** | **1,064,136,984** | **1,131,847,450** |
+| **Time factor vs. stock** | **1.000** | **1.057** | **0.977** | **1.039** |
 
 - **Short synthetic files.** The 32 files were sampled without replacement from 160 entries. Their entries occupied 16 directory sectors. Each file occupied three blocks.
 - **Long synthetic files.** One file was chosen from each of 20 distinct directory sectors (T40/S3–S22). Entry 20 (`F019`) was in T40/S5 and entry 40 (`F039`) in T40/S7 on disk A. Each measured PRG had 12 KiB of payload in 49 linked blocks, used both sides, and crossed at least one cylinder boundary. The test checked these properties on both images.
@@ -72,12 +85,12 @@ as startup cost. The next 14 LOADs cover the remaining 216,531 bytes once
 each in a seeded shuffle. Drive and cache state carry over from startup.
 The gameplay column measures KERNAL file I/O under this access pattern.
 
-| ROM | Startup: 2 LOADs (cycles) | Gameplay: 14 LOADs (cycles) | Gameplay time vs. stock |
-|---|---:|---:|---:|
-| Stock 318045-02 | 107,276,553 | 428,534,395 | baseline |
-| Both sides only | 111,473,537 | 449,196,194 | +4.82% |
-| Directory only | 107,041,580 | 423,844,609 | -1.09% |
-| Both sides + directory | 111,004,989 | 441,373,731 | +3.00% |
+| Phase | Stock | Cylinder | Directory | Combined |
+|---|---:|---:|---:|---:|
+| Startup: 2 LOADs (cycles) | 107,276,553 | 111,473,537 | 107,041,580 | 111,004,989 |
+| Gameplay: 14 LOADs (cycles) | 428,534,395 | 449,196,194 | 423,844,609 | 441,373,731 |
+| **Total cycles** | **535,810,948** | **560,669,731** | **530,886,189** | **552,378,720** |
+| **Time factor vs. stock** | **1.000** | **1.046** | **0.991** | **1.031** |
 
 ### Physical head movement between file LOADs
 
@@ -87,6 +100,8 @@ Two runs started with disk A from the 12 KiB fixture attached, one with F019 as 
 |---|---|---|---:|---:|
 | F039 after F019 | 36 → 40 → 33 (11 steps) | 36 → 33 (3 steps) | 24,303,873 | 23,900,449 |
 | F019 after F039 | 33 → 40 → 36 (11 steps) | 33 → 37 → 36 (5 steps) | 24,293,594 | 23,934,606 |
+| **Total cycles** | — | — | **48,597,467** | **47,835,055** |
+| **Time factor vs. stock** | — | — | **1.000** | **0.984** |
 
 Each route shows the start, direction changes and end in one-based D81 track numbers. The first LOAD visited T40 with both ROMs. On the second LOAD the directory-only ROM skipped T40 in both orders, including the first access to the other file. Two further alternating LOADs in the F019-first run reproduced the same routes. All twelve LOADs across both ROMs returned the expected 12 KiB byte for byte.
 
@@ -281,6 +296,8 @@ Rows follow the actual access order. All timing columns are emulated C64 cycles.
 | `F046` | 1,705,196 | 2,119,750 | 1,342,420 | 1,105,228 |
 | `F073` | 2,007,279 | 2,208,895 | 1,666,255 | 2,186,840 |
 | `F010` | 1,687,715 | 2,132,962 | 1,406,921 | 1,622,974 |
+| **Total cycles** | **59,494,138** | **71,011,333** | **47,745,298** | **63,669,051** |
+| **Time factor vs. stock** | **1.000** | **1.194** | **0.803** | **1.070** |
 
 Additional same-ID swap sequence (excluded from the total):
 
@@ -296,6 +313,8 @@ Additional same-ID swap sequence (excluded from the total):
 | `F000` (B) | 1,736,562 | 2,175,531 | 1,445,922 | 1,658,934 |
 | `F000` (A) | 1,758,605 | 2,191,152 | 1,776,338 | 2,211,296 |
 | `F159` (A) | 2,075,092 | 2,251,159 | 2,117,474 | 2,295,685 |
+| **Total cycles** | **19,789,445** | **22,658,466** | **17,983,685** | **21,831,705** |
+| **Time factor vs. stock** | **1.000** | **1.145** | **0.909** | **1.103** |
 
 ### 20 × 12 KiB
 
@@ -321,6 +340,8 @@ Additional same-ID swap sequence (excluded from the total):
 | `F056` | 24,701,557 | 26,882,424 | 24,400,561 | 26,894,512 |
 | `F030` | 24,647,040 | 26,028,889 | 24,323,342 | 25,486,223 |
 | `F101` | 24,729,053 | 26,151,797 | 24,315,376 | 26,152,152 |
+| **Total cycles** | **493,658,953** | **518,914,703** | **485,721,907** | **515,189,590** |
+| **Time factor vs. stock** | **1.000** | **1.051** | **0.984** | **1.044** |
 
 Additional same-ID swap sequence (excluded from the total):
 
@@ -336,6 +357,8 @@ Additional same-ID swap sequence (excluded from the total):
 | `F156` (B) | 24,803,837 | 25,815,592 | 24,863,138 | 25,825,721 |
 | `F156` (A) | 25,088,956 | 26,057,928 | 25,149,119 | 26,074,285 |
 | `F005` (A) | 24,487,194 | 26,449,512 | 24,166,584 | 25,976,175 |
+| **Total cycles** | **246,049,976** | **257,584,234** | **244,516,210** | **256,323,741** |
+| **Time factor vs. stock** | **1.000** | **1.047** | **0.994** | **1.042** |
 
 ### Turrican II, historical all-file shuffle
 
@@ -357,6 +380,8 @@ Additional same-ID swap sequence (excluded from the total):
 | `FT` | 18,578 | 36,690,045 | 38,631,674 | 36,433,038 | 38,133,302 |
 | `JT` | 14,497 | 28,790,856 | 29,777,858 | 28,282,481 | 29,030,837 |
 | `IT` | 11,906 | 23,765,281 | 25,797,336 | 23,485,368 | 25,245,199 |
+| **Total cycles** | — | **535,949,540** | **561,706,616** | **530,669,779** | **552,988,809** |
+| **Time factor vs. stock** | — | **1.000** | **1.048** | **0.990** | **1.032** |
 
 ### Turrican II, startup followed by gameplay
 
@@ -378,3 +403,9 @@ Additional same-ID swap sequence (excluded from the total):
 | Gameplay | `HT` | 20,374 | 40,121,116 | 42,043,278 | 39,819,499 | 41,558,497 |
 | Gameplay | `ET` | 18,904 | 37,305,472 | 38,463,927 | 37,040,739 | 37,971,842 |
 | Gameplay | `JT` | 14,497 | 28,815,994 | 30,570,467 | 28,525,632 | 30,093,907 |
+| **Startup subtotal (cycles)** | — | — | **107,276,553** | **111,473,537** | **107,041,580** | **111,004,989** |
+| **Startup factor vs. stock** | — | — | **1.000** | **1.039** | **0.998** | **1.035** |
+| **Gameplay subtotal (cycles)** | — | — | **428,534,395** | **449,196,194** | **423,844,609** | **441,373,731** |
+| **Gameplay factor vs. stock** | — | — | **1.000** | **1.048** | **0.989** | **1.030** |
+| **Total cycles** | — | — | **535,810,948** | **560,669,731** | **530,886,189** | **552,378,720** |
+| **Time factor vs. stock** | — | — | **1.000** | **1.046** | **0.991** | **1.031** |
