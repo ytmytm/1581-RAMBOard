@@ -162,6 +162,6 @@ The [Floppy-Speed-Test results](PERFORMANCE-TEST.md#64er-floppy-speed-test) comp
 ## Related projects and references
 
 - [1541-RAMBOard](https://github.com/ytmytm/1541-RAMBOardII)
-- [1551-RAMBOard (First Bank)](https://github.com/ytmytm/1551-RAMBOard-FirstBank)
+- [1551-RAMBOard (First Bank)](https://github.com/ytmytm/1551-RAMBOard)
 - [1571 Track Cache ROM](https://github.com/ytmytm/1571-TrackCacheROM)
 - [All About Your 1581](https://www.the-dreams.de/aay81/INDEX.HTM), annotated ROM disassembly
