@@ -40,6 +40,9 @@ See the [performance report](PERFORMANCE-TEST.md) for measurements and test cond
 
 ## Hardware
 
+U3 and U6 are shown on the drive schematic.
+[Commodore 1581 schematic, sheet 15](https://www.zimmers.net/anonftp/pub/cbm/schematics/drives/new/1581/1581-15.gif)
+
 U3 holds the stock 6264 SRAM at `$0000–$1FFF`. The unused U6 decoder
 output for `$2000–$3FFF` selects the extra 8 KiB. Choose one of the
 following modifications.
@@ -162,4 +165,3 @@ The [Floppy-Speed-Test results](PERFORMANCE-TEST.md#64er-floppy-speed-test) comp
 - [1551-RAMBOard (First Bank)](https://github.com/ytmytm/1551-RAMBOard-FirstBank)
 - [1571 Track Cache ROM](https://github.com/ytmytm/1571-TrackCacheROM)
 - [All About Your 1581](https://www.the-dreams.de/aay81/INDEX.HTM), annotated ROM disassembly
-- [Commodore 1581 schematic, sheet 15](https://www.zimmers.net/anonftp/pub/cbm/schematics/drives/new/1581/1581-15.gif)
