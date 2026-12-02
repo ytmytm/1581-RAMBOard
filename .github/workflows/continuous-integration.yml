@@ -1,0 +1,85 @@
+name: Build ROMs and release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Download KickAssembler
+        run: |
+          curl --fail --location --retry 3 https://theweb.dk/KickAssembler/KickAssembler.zip --output "$RUNNER_TEMP/KickAssembler.zip"
+          unzip -q "$RUNNER_TEMP/KickAssembler.zip" -d "$RUNNER_TEMP/kickassembler"
+          mkdir -p tools
+          cp "$RUNNER_TEMP/kickassembler/KickAss.jar" tools/KickAss.jar
+
+      - name: Build public Commodore ROMs
+        run: |
+          for mode in directory cylinder combined; do
+            make CACHE="$mode" all
+          done
+
+      - name: Prepare release files
+        run: |
+          mkdir -p "$RUNNER_TEMP/rom-release"
+          for mode in directory cylinder combined; do
+            rom="build/$mode/1581-318045-02-patched.bin"
+            test "$(wc -c < "$rom")" -eq 32768
+            if [ "$mode" = directory ]; then
+              name=1581-318045-02-patched.bin
+            else
+              name="1581-318045-02-$mode-patched.bin"
+            fi
+            cp "$rom" "$RUNNER_TEMP/rom-release/$name"
+          done
+          cd "$RUNNER_TEMP/rom-release"
+          sha256sum ./*.bin > SHA256SUMS
+
+      - name: Archive ROMs
+        uses: actions/upload-artifact@v4
+        with:
+          name: 1581-ramboard-roms
+          path: ${{ runner.temp }}/rom-release/
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: 1581-ramboard-roms
+          path: rom-release
+
+      - name: Publish tagged release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          cd rom-release
+          sha256sum --check SHA256SUMS
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" ./*.bin SHA256SUMS --clobber
+          else
+            gh release create "$RELEASE_TAG" ./*.bin SHA256SUMS \
+              --verify-tag --title "1581 RAMBOard $RELEASE_TAG" --generate-notes
+          fi

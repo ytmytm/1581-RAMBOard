@@ -9,11 +9,24 @@ for the 1581.
 
 ## What you get
 
-The stock 1581 already buffers one side of a cylinder. Reading file data
-can evict the directory from that buffer, so opening the next file can
-send the head back to the directory track. The default patch keeps up to
-31 directory-track sectors in the extra RAM. Ordinary data reads and
-writes still use the drive's original track buffer.
+Opening a file by name requires searching the directory on track 40 of
+an ordinary D81. After reading file data on other tracks, the stock 1581
+must move the head back to track 40, read the directory, and seek to the
+next file's data. That data may begin on the same track as the previous
+file ended, or on a neighboring track. The trip to the directory adds
+head movement and rotational waiting to each new file lookup.
+
+The default patch keeps up to 31 directory-track sectors in the extra
+RAM. Once the needed sectors are cached, DOS can find the next file by
+name while the head stays near the data. The cache follows the active
+directory track, including directories inside native partitions.
+
+We also tested caching both sides of a cylinder. The stock ROM already
+buffers one side. Filling both sides on every miss reads extra data and
+adds rotational waiting. In our shuffled workloads this variant was
+slower than stock, including Turrican II after startup. Directory caching
+saves the repeated trip to the directory while ordinary data reads and
+writes continue to use the original one-side track buffer.
 
 In VICE, returning to a small directory after loading a file took 59% less
 time than with stock firmware. Shuffled reads of 512-byte files took 19.75%
@@ -64,6 +77,24 @@ The stock build uses the included [318045-02 ROM](rom/1581-rom.318045-02.bin).
 For JiffyDOS, supply your own `rom/JiffyDOS_1581.bin`. Program the resulting
 32 KiB image into a compatible drive ROM replacement. The default images are
 `1581-318045-02-patched.bin` and `JiffyDOS_1581-patched.bin` in `build/directory/`.
+
+### Automated builds and releases
+
+GitHub Actions builds the three Commodore DOS cache variants on pushes to
+`main`, pull requests and manual runs. The `1581-ramboard-roms` artifact
+contains the 32 KiB ROM images and `SHA256SUMS`. Pushing a version tag such
+as `v1.0` also creates a GitHub Release with those files attached.
+
+Use `1581-318045-02-patched.bin` for the recommended directory cache.
+The `-cylinder-patched.bin` and `-combined-patched.bin` images contain the
+optional comparison variants. JiffyDOS builds require your own ROM and
+are available locally through `make jiffy`.
+
+To publish version 1.0 after pushing the release commit to GitHub, run
+`git tag -a v1.0 -m "1581 RAMBOard v1.0"` followed by
+`git push origin v1.0`. The workflow assembles and checks the ROM sizes
+and checksums. Emulator test results are recorded in the performance
+report.
 
 ### Cache options
 
