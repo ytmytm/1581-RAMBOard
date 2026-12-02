@@ -21,4 +21,4 @@ ROM base address: $8000. Total differing bytes: **1183**.
 
 ---
 
-*Routine boundaries and names from `src/AAY1581.TXT` (ROM-Listing section).*
+*Routine boundaries and names from `doc/AAY1581.TXT` (ROM-Listing section).*

@@ -27,9 +27,9 @@ core.*
 # Local reference collections, ROM inputs and scratch notes
 /rom/*
 !/rom/1581-rom.318045-02.bin
-/DOS_1581/
-/aay1581/
-/src/AAY1581.TXT
+/doc/DOS_1581/
+/doc/aay1581/
+/doc/AAY1581.TXT
 
 # Generated output for every cache mode
 /build/

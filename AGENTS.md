@@ -13,7 +13,7 @@
 - `rampatch.asm` jest źródłem patcha; używaj KickAssemblera (`tools/KickAss.jar`) i istniejącego Makefile.
 - `make` / `make all` buduje stock `1581-318045-02-patched.bin` z `rom/1581-rom.318045-02.bin`.
 - `make jiffy` wymaga prywatnego `rom/JiffyDOS_1581.bin`; nie dodawaj ROM-ów JiffyDOS ani ich pochodnych do Gita.
-- `src/AAY1581.TXT` zawiera komentowany listing ROM i opis RAM; `DOS_1581/` zawiera źródła DOS, a `aay1581/` archiwa dokumentacji. Adresy hooków i konwencje wywołań weryfikuj w listingu i rzeczywistym ROM.
+- `doc/AAY1581.TXT` zawiera komentowany listing ROM i opis RAM; `doc/DOS_1581/` zawiera źródła DOS, a `doc/aay1581/` archiwa dokumentacji. Adresy hooków i konwencje wywołań weryfikuj w listingu i rzeczywistym ROM.
 - Dokumenty `doc/` opisują także stare propozycje. Odróżniaj plan i analizę statyczną od wyników testów.
 
 ## Minimalne zmiany i Git
