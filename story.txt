@@ -65,7 +65,7 @@ Claude analysis and proposed changes included.
 All-about-your 1581 from https://www.the-dreams.de/aay81/INDEX.HTM Local copy
 included: https://www.the-dreams.de/aay81a13.tgz (ASCII)
 
-[2026-11-29–30]
+[2026-11-29/30]
 Back to this project. Caching both sides turned out to be
 slower, so directory caching is the default. VICE tests with stock ROM and
 JiffyDOS, random reads, writes and disk swaps. The head skips the directory

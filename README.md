@@ -10,7 +10,7 @@ for the 1581.
 ## What you get
 
 Opening a file by name requires searching the directory on track 40 of
-an ordinary D81. After reading file data on other tracks, the stock 1581
+an ordinary 1581 disk. After reading file data on other tracks, the stock 1581
 must move the head back to track 40, read the directory, and seek to the
 next file's data. That data may begin on the same track as the previous
 file ended, or on a neighboring track. The trip to the directory adds
@@ -21,26 +21,20 @@ RAM. Once the needed sectors are cached, DOS can find the next file by
 name while the head stays near the data. The cache follows the active
 directory track, including directories inside native partitions.
 
-We also tested caching both sides of a cylinder. The stock ROM already
+I also tested caching both sides of a cylinder. The stock ROM already
 buffers one side. Filling both sides on every miss reads extra data and
-adds rotational waiting. In our shuffled workloads this variant was
-slower than stock, including Turrican II after startup. Directory caching
-saves the repeated trip to the directory while ordinary data reads and
-writes continue to use the original one-side track buffer.
+adds rotational waiting. In the shuffled workloads this variant was
+slower than stock. Directory caching saves the repeated trip to the directory
+while ordinary data reads and writes continue to use the original one-side
+track buffer.
 
-In VICE, returning to a small directory after loading a file took 59% less
-time than with stock firmware. Shuffled reads of 512-byte files took 19.75%
-less time; for 12 KiB files the saving was 1.61%. On the Turrican II disk,
-loading the 14 remaining files after startup took 1.09% less time. The
-first directory listing on the small test disk took 2.71% longer. See the
-[performance report](PERFORMANCE-TEST.md) for measurements and test conditions.
+See the [performance report](PERFORMANCE-TEST.md) for measurements and test conditions.
 
 ## Hardware
 
 U3 holds the stock 6264 SRAM at `$0000–$1FFF`. The unused U6 decoder
 output for `$2000–$3FFF` selects the extra 8 KiB. Choose one of the
-following modifications. The photograph above shows the single-chip version.
-[Original build notes and photograph by ytm, Plus/4 World, post 15](https://plus4world.com/forum/54648#post15).
+following modifications.
 
 ### Replace U3 with a 62256 (pictured)
 
@@ -50,7 +44,7 @@ This uses 16 KiB of the chip and keeps the RAM stack low.
 1. Remove the original SRAM. Lift pins **1, 20 and 22** of the 62256 clear of the socket and insert its remaining pins at U3.
 2. Wire lifted pin **1** to **U6 pin 2** (the drive's A13 address signal).
 3. Join lifted pins **20** and **22**. Pull this junction up to **U3 pin 28** (+5 V) through the resistor.
-4. Connect both diode **anodes** to the junction. Connect one **banded cathode** to **U6 pin 4** and the other to **U6 pin 5**.
+4. Connect both diode **unbanded anodes** to the **20+22** junction. Connect one **banded cathode** to **U6 pin 4** and the other to **U6 pin 5**.
 
 Either active-low decoder output can now enable the SRAM.
 
@@ -59,8 +53,6 @@ Either active-low decoder output can now enable the SRAM.
 Leave the original 6264 at U3. Lift pins **20 and 22** of the second 6264
 and solder its remaining pins to their counterparts on the original.
 Join the two lifted pins together and wire them to **U6 pin 5**.
-Check clearance under the mechanism bracket: the two chips stacked on a
-socket were too tall in the author's 1581 replica.
 
 ## Firmware and assembly
 
@@ -87,8 +79,7 @@ as `v1.0` also creates a GitHub Release with those files attached.
 
 Use `1581-318045-02-patched.bin` for the recommended directory cache.
 The `-cylinder-patched.bin` and `-combined-patched.bin` images contain the
-optional comparison variants. JiffyDOS builds require your own ROM and
-are available locally through `make jiffy`.
+optional comparison variants.
 
 To publish version 1.0 after pushing the release commit to GitHub, run
 `git tag -a v1.0 -m "1581 RAMBOard v1.0"` followed by
