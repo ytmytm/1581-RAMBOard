@@ -6,7 +6,7 @@ KICKASS_JAR ?= tools/KickAss.jar
 DISK ?= test.d81
 
 ifeq ($(CACHE),directory)
-OUT := .
+OUT := build/directory
 else ifeq ($(CACHE),cylinder)
 OUT := build/cylinder
 CACHE_FLAGS := -define CYLINDER_ONLY

@@ -30,5 +30,7 @@ core.*
 /DOS_1581/
 /aay1581/
 /src/AAY1581.TXT
-/info.txt
 /speed-test-fixed.prg
+
+# Generated output for every cache mode
+/build/

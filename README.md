@@ -63,7 +63,7 @@ make jiffy    # JiffyDOS, directory cache
 The stock build uses the included [318045-02 ROM](rom/1581-rom.318045-02.bin).
 For JiffyDOS, supply your own `rom/JiffyDOS_1581.bin`. Program the resulting
 32 KiB image into a compatible drive ROM replacement. The default images are
-`1581-318045-02-patched.bin` and `JiffyDOS_1581-patched.bin` in the project root.
+`1581-318045-02-patched.bin` and `JiffyDOS_1581-patched.bin` in `build/directory/`.
 
 ### Cache options
 
@@ -73,7 +73,7 @@ for comparison.
 
 | Make option | KickAssembler option | Expansion RAM use | Output directory |
 |---|---|---|---|
-| `CACHE=directory` (default) | none | 31 directory-sector slots | project root |
+| `CACHE=directory` (default) | none | 31 directory-sector slots | `build/directory/` |
 | `CACHE=cylinder` | `-define CYLINDER_ONLY` | second side of the current cylinder | `build/cylinder/` |
 | `CACHE=combined` | `-define FULL_CYLINDER` | second side plus 11 directory-sector slots | `build/combined/` |
 

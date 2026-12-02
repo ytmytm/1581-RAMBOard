@@ -1,0 +1,64 @@
+
+[20260305]
+
+JiffyDOS done - additional patch needed. Everything translated.
+One last test on real h/w with JiffyDOS (current) / stock / JiffyDOS+RAM / stock+RAM 
+and we can release it.
+
+[20260304]
+
+Claude Opus did the patches
+
+[20260302]
+
+Patched VICE to support $2000-$3FFF RAM expansion
+
+[20260301]
+
+1581 could be trivially expanded to 16K - take another 6264 (8K RAM), bend pins 20+22 up and piggy-back all the remaining pins to onboard RAM U3. Connect pins 20+22 of the new RAM chip with each other and with pin 5 of U6.
+Unfortunately, with U3 socket it makes the whole RAM sandwich too tall to fit under drive mechanism mounting bracket in my 1581 replica. Maybe it would fit in the original 1581.
+
+Another way is to use half of 32K SRAM:
+
+1) remove the original 8K RAM chip from U3 socket
+2) take a 32K 62256 RAM, bend pins 1, 20, 22 up so that they don't go into the U3 socket when chip is in
+3) connect pin 1 of the RAM chip to U6 pin 2 (address line A13)
+4) build AND gate with 2 diodes (e.g. 1n4148) and a resistor with U6 pins 4/5 as inputs and RAM pins 20+22 as the output:
+4a) connect a pullup resistor (e.g. 10K) to both pins 20+22 of RAM chip on one side and pin 28 of the RAM chip on the other
+4b) connect both diodes' anodes (without stripe) with each other and with pins 20+22 of RAM chip
+4c) connect 1st diode cathode (striped end) with U6 pin 4
+4d) connect 2nd diode cathode (striped end) with U6 pin 5
+
+Like so:
+             VCC (U3-28)
+              |
+              |
+            R10K
+              |
+U6-4 ---|<----+-----+- U3-20
+U6-5 ---|<----/     \- U3-22
+
+U6-2 ----------------- U3-1
+
+Firmware:
+- physical track: 10 sectors of 512 bytes on each side
+- logical  track: 40 sectors of 256 bytes on both sides
+- cached   track: 20 sectors of 256 bytes of one side
+
+Change to:
+- read/write whole logical track = 10 sectors of 512 bytes of top side + 10 sectors of 512 bytes of bottom side
+- new RAM in $2000-$3FFF area, top/bottom can be selected by ORing address with $20
+- cache area $0C00-$1FFF
+- $97 - current side in cache
+
+Claude analysis and proposed changes included.
+
+All-about-your 1581 from https://www.the-dreams.de/aay81/INDEX.HTM
+Local copy included: https://www.the-dreams.de/aay81a13.tgz (ASCII)
+
+
+[2026-11-29–30]
+Wróciłem do tematu. Cache obu stron okazał się wolniejszy, więc domyślnie zostaje cache katalogu. Pomiary w VICE na stock ROM i JiffyDOS, losowe odczyty, zapis i zmiana dyskietki. Głowica przy kolejnym pliku omija katalog.
+
+[2026-12-02]
+Jeszcze testy partycji, porządki w plikach i dokumentacji. Puszczamy na GitHuba.

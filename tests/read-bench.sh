@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")/.."
 d=$(mktemp -d)
 echo "VICE logs and disk image: $d"
-make CACHE=directory 1581-318045-02-patched.bin
+make CACHE=directory all
 java -jar tools/KickAss.jar tests/read-bench.asm -odir "$d" -o "$d/bench.prg" >/dev/null
 python3 -c 'import sys;open(sys.argv[1],"wb").write(bytes([0,64])+bytes(range(256))*64)' "$d/payload"
 vice/vice/src/c1541 -format bench,81 d81 "$d/test.d81" -write "$d/payload" payload
@@ -19,7 +19,7 @@ for i in $(seq 0 158); do files+=(-write "$d/tiny" "f$i"); done
 vice/vice/src/c1541 -format many,81 d81 "$d/many.d81" "${files[@]}" -write "$d/last" f159 > "$d/fixture.log"
 for variant in stock patch combined; do
     rom=rom/1581-rom.318045-02.bin
-    if [ "$variant" = patch ]; then rom=1581-318045-02-patched.bin; fi
+    if [ "$variant" = patch ]; then rom=build/directory/1581-318045-02-patched.bin; fi
     if [ "$variant" = combined ]; then rom="$d/1581-318045-02-patched.bin"; fi
     cp "$d/many.d81" "$d/$variant-many.d81"
     cp "$d/test.d81" "$d/$variant.d81"
