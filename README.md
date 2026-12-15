@@ -115,6 +115,35 @@ For example, `make CACHE=cylinder` builds the stock cylinder-only ROM and
 are the same in each output directory. Direct KickAssembler builds select
 the JiffyDOS input with `-define ROM1581_JIFFYDOS`.
 
+### WD1772 seek speed and jumper J1
+
+**Check the controller marking at U4 before fitting the ROM. Close J1 for a
+WD1770 and leave it open for a WD1772.** Some boards label it JP1. The ROM
+reads the jumper at reset and cannot identify the chip itself.
+
+With J1 open, Commodore DOS and JiffyDOS originally select step-rate bits
+`01`. The [preliminary WD data sheet, page 6](https://hxc2001.com/download/datasheet/floppy/thirdparty/FDC/WesternDigital/WD1772.pdf#page=6)
+lists this as 3 ms on the WD1772. The [corrected timing table](https://atari-wiki.co.uk/index.php?title=WD1772_Floppy_Disk_Controller)
+and [VICE](https://github.com/VICE-Team/svn-mirror/blob/d42af9f885458934499c3c81957e5265e7d4d7bb/vice/src/drive/iec/wd1770.c#L56)
+give 12 ms for `01` and 3 ms for `11`. All cache builds now use `11` with
+J1 open for RESTORE, SEEK and all three STEP commands. J1 closed still selects
+`00` (6 ms).
+
+| Controller | J1 closed | J1 open |
+|---|---|---|
+| WD1770 | **Correct, 6 ms** | Very slow, 30 ms (5× longer per step) |
+| WD1772 | Slower, 6 ms (2× longer per step) | **Correct, 3 ms** |
+
+Compare long seeks between the same two tracks with the default patch.
+Opening J1 makes a WD1772 faster and a WD1770 much slower. A cached directory
+read may leave the head stationary. These are controller timings per step,
+not measured file load times. The 3 ms setting has not been tested on a
+physical WD1772 drive.
+
+To keep the original rates, use `make WD1772_FAST=0` or
+`make jiffy WD1772_FAST=0`. These images go into `build/<cache>/stock-step/`.
+For direct KickAssembler builds use `-define STOCK_STEP_RATE`.
+
 ## How the directory cache works
 
 Each slot holds one 256-byte logical sector. The default build uses pages
@@ -144,7 +173,10 @@ make vice-build
 Use `make run DISK=mydisk.d81` or `make run-jiffy DISK=mydisk.d81`
 with a disposable disk image. The default is the local `tests/fixtures/test.d81`. Both targets select a true 1581 at device 8 and enable
 `-drive8ram2000`. For the automated read, write and disk-swap checks run
-`make test`. For native CBM partition checks, run
+`make test`. The local VICE build emulates a WD1770 but takes the open-J1
+path at reset, so the default patch selects 30 ms in this emulator. Use
+`make test WD1772_FAST=0` to compare cache variants at the original rate.
+For native CBM partition checks, run
 `python3 tests/partitions.py`, or `python3 tests/partitions.py --jiffy`
 to include your private JiffyDOS ROM. These tests generate their own disposable images and payloads, as does
 `python3 tests/random-read.py`. They require the patched VICE build,

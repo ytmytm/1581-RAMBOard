@@ -13,6 +13,9 @@
 #endif
 
 .var patchSegments = "Base,PatchABBC,PatchAF8B"
+#if !STOCK_STEP_RATE
+.eval patchSegments += ",WD1772Step"
+#endif
 #if !CYLINDER_ONLY
 .eval patchSegments += ",Directory,Scan,Lookup,Fill,Media,AutoInit,MediaStep"
 #endif
@@ -230,6 +233,20 @@ VerifyBoth:
 .segment PatchAF8B []
 		.pc = $AF8B "Disable additive ROM checksum"
 		bne *+2
+
+#if !STOCK_STEP_RATE
+// J1 open: replace the five INCs with rate bits 11 (3 ms on WD1772).
+// J1 closed: the original BNE at $C375 skips this block (6 ms).
+.segment WD1772Step [start=$c377, max=$c385]
+    ldy #5
+!loop:
+    lda $01d9,y       // RESTORE through STEP OUT at $01da-$01de
+    ora #$03
+    sta $01d9,y
+    dey
+    bne !loop-
+    beq $c38b         // okdone (Z set, so bypass BNE at $c386)
+#endif
 
 #if !CYLINDER_ONLY
 #if FULL_CYLINDER
