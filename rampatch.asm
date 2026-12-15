@@ -16,6 +16,9 @@
 #if !STOCK_STEP_RATE
 .eval patchSegments += ",WD1772Step"
 #endif
+#if !STOCK_PRECOMP
+.eval patchSegments += ",Precomp"
+#endif
 #if !CYLINDER_ONLY
 .eval patchSegments += ",Directory,Scan,Lookup,Fill,Media,AutoInit,MediaStep"
 #endif
@@ -246,6 +249,24 @@ VerifyBoth:
     dey
     bne !loop-
     beq $c38b         // okdone (Z set, so bypass BNE at $c386)
+#endif
+
+#if !STOCK_PRECOMP
+.segment Precomp []
+    // SP_WRITE bypasses the track cache. Use the last five NOPs before
+    // LDA $01e0 to set P for the cylinder verified at $c703.
+    .pc = $c72e "SP_WRITE precompensation"
+    lda $88
+    jsr $cfe3
+
+    // SEC at $cfe3. Count cylinders from the first track ID, not sector ID.
+    .pc = $cfe4 "Subtract pstartrk"
+    sbc $8e
+    // CMP #43 at $cfe6. P=0 enables precompensation on both WD177x chips.
+    .pc = $cfe8 "Clear P on inner cylinders"
+    bcs $cffc
+    .pc = $cffa "Return after setting P on outer cylinders"
+    bcc $d00c         // ORA and STA preserve carry from CMP
 #endif
 
 #if !CYLINDER_ONLY

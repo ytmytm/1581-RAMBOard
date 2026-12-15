@@ -3,6 +3,7 @@
 
 CACHE ?= directory
 WD1772_FAST ?= 1
+PRECOMP_FIX ?= 1
 KICKASS_JAR ?= tools/KickAss.jar
 DISK ?= tests/fixtures/test.d81
 
@@ -25,6 +26,13 @@ else ifneq ($(WD1772_FAST),1)
 $(error WD1772_FAST must be 0 or 1)
 endif
 
+ifeq ($(PRECOMP_FIX),0)
+OUT := $(OUT)/stock-precomp
+PRECOMP_FLAGS := -define STOCK_PRECOMP
+else ifneq ($(PRECOMP_FIX),1)
+$(error PRECOMP_FIX must be 0 or 1)
+endif
+
 STOCK := rom/1581-rom.318045-02.bin
 JIFFY := rom/JiffyDOS_1581.bin
 PATCHED := $(OUT)/1581-318045-02-patched.bin
@@ -39,7 +47,7 @@ DRIVE_FLAGS := -drive8type 1581 -drive8truedrive -drive8ram2000
 help: ## Show targets, build options and examples.
 	@printf '1581 RAMBOard — build and test the drive ROM\n\nTargets:\n'
 	@awk -F ':.*## ' '/^[a-z][a-z0-9-]*:.*## / {printf "  %-13s %s\n", $$1, $$2}' $(firstword $(MAKEFILE_LIST))
-	@printf '\nOptions:\n  CACHE         directory (default), cylinder or combined\n  WD1772_FAST   1 (default) for 3 ms with J1 open, 0 for original rates\n  DISK          D81 image for run targets (default: tests/fixtures/test.d81)\n  KICKASS_JAR   KickAssembler JAR for ROM builds (default: tools/KickAss.jar)\n\nExamples:\n  make\n  make jiffy CACHE=combined\n  make run CACHE=cylinder DISK=mydisk.d81\n'
+	@printf '\nOptions:\n  CACHE         directory (default), cylinder or combined\n  WD1772_FAST   1 (default) for 3 ms with J1 open, 0 for original rates\n  PRECOMP_FIX   1 (default) for precompensation from cylinder 43, 0 for original behavior\n  DISK          D81 image for run targets (default: tests/fixtures/test.d81)\n  KICKASS_JAR   KickAssembler JAR for ROM builds (default: tools/KickAss.jar)\n\nExamples:\n  make\n  make jiffy CACHE=combined\n  make run CACHE=cylinder DISK=mydisk.d81\n'
 
 all: $(PATCHED) ## Build the Commodore DOS ROM (default target).
 jiffy: $(PATCHED_JIFFY) ## Build from your own rom/JiffyDOS_1581.bin.
@@ -49,7 +57,7 @@ $(PATCHED_JIFFY): $(JIFFY)
 $(PATCHED_JIFFY): ROM_FLAGS := -define ROM1581_JIFFYDOS
 $(PATCHED) $(PATCHED_JIFFY): $(SOURCES)
 	@mkdir -p "$(@D)"
-	java -jar "$(KICKASS_JAR)" rampatch.asm $(ROM_FLAGS) $(CACHE_FLAGS) $(STEP_FLAGS) -odir "$(abspath $(@D))" -vicesymbols
+	java -jar "$(KICKASS_JAR)" rampatch.asm $(ROM_FLAGS) $(CACHE_FLAGS) $(STEP_FLAGS) $(PRECOMP_FLAGS) -odir "$(abspath $(@D))" -vicesymbols
 
 $(KICKASS_JAR):
 	@echo "Missing KickAssembler: place KickAss.jar at $@ or set KICKASS_JAR." >&2
@@ -90,4 +98,8 @@ clean: ## Remove generated ROMs and assembler output for the selected CACHE.
 	$(RM) "$(PATCHED)" "$(PATCHED_JIFFY)" "$(OUT)/rampatch.sym" "$(OUT)/rampatch.vs" "$(OUT)/rampatch.log"
 
 distclean: ## Clean generated output for all three cache modes.
-	@for mode in directory cylinder combined; do for fast in 0 1; do $(MAKE) --no-print-directory clean CACHE=$$mode WD1772_FAST=$$fast || exit 1; done; done
+	@for mode in directory cylinder combined; do \
+		for fast in 0 1; do for precomp in 0 1; do \
+			$(MAKE) --no-print-directory clean CACHE=$$mode WD1772_FAST=$$fast PRECOMP_FIX=$$precomp || exit 1; \
+		done; done; \
+	done

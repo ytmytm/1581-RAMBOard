@@ -142,3 +142,38 @@ for variant in patch combined; do
         cmp "$d/stock.$listing" "$d/$variant.$listing"
     done
 done
+
+# SP_WRITE must recompute P on each side of cylinder 43. Stop FORMAT_DV
+# before it sends WRITE TRACK. Use a disposable disk after all timed tests.
+if [ "${PRECOMP_FIX:-1}" = 1 ]; then
+    cat > "$d/precomp.monitor" <<MON
+load "$d/bench.prg" 0
+break c003
+g c000
+delete
+break 8:c736
+> 8:000b 2b 01
+> 8:01ce 00
+> 8:01e0 aa
+> 8:0002 a6
+g c025
+break 8:cdd1
+g
+> 8:000b 2a 01
+> 8:0002 a6
+g
+g
+break 8:c3e9
+> 8:01e3 f8
+> 8:0002 8e
+g
+quit
+MON
+    timeout 30 vice/vice/src/x64sc -default -pal -warp +sound -directory "$PWD/vice/vice/data" \
+        -drive8type 1581 -drive8truedrive -drive8ram2000 -dos1581 "$d/directory/1581-318045-02-patched.bin" -8 "$d/test.d81" \
+        -initbreak 0xe5cd -moncommands "$d/precomp.monitor" -monlog -monlogname "$d/precomp.mon" \
+        -limitcycles 20000000 > "$d/precomp.log" 2>&1
+    # A at the two WRITE SECTOR calls, their job results, then WRITE TRACK.
+    commands=$(sed -nE 's/^\.8:(c736|cdd1|c3e9) .* A:([0-9A-F]{2}) .*/\2/p' "$d/precomp.mon" | paste -sd ' ')
+    test "$commands" = "A8 00 AA 00 FA"
+fi

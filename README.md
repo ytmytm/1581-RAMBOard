@@ -152,6 +152,30 @@ To keep the original rates, use `make WD1772_FAST=0` or
 `make jiffy WD1772_FAST=0`. These images go into `build/<cache>/stock-step/`.
 For direct KickAssembler builds use `-define STOCK_STEP_RATE`.
 
+### Write precompensation on the WD1770 and WD1772
+
+The [WD177x command table, page 6](https://colorcomputerarchive.com/coco/Documents/Manuals/Hardware/Western%20Digital%20Floppy%20Controller%20-%20WD177X.pdf#page=6)
+defines bit 1 of WRITE SECTOR and WRITE TRACK as active low. Clearing it
+enables precompensation. The [Commodore source](doc/DOS_1581/equate.src#L138)
+specifies a threshold of 43, but the [original routine](doc/DOS_1581/msub.src#L629-L647)
+sets the bit above the threshold and subtracts the first **sector** ID
+from the track ID. On a standard disk that subtraction wraps at cylinder 0.
+
+The default patch subtracts the first physical track ID (`$8E`) instead.
+It disables precompensation on cylinders 0–42 and enables it on cylinders
+43–79 (DOS tracks 44–80). Formatting and cache writes use this rule.
+Direct physical writes (`SP_WRITE`, job `$A6`) also recalculate the bit
+instead of reusing the previous command's setting.
+
+Precompensation shifts individual write pulses to compensate for magnetic
+effects that can shift the peaks detected during readback. It leaves the
+nominal data rate unchanged. VICE tests check the commands sent to the
+controller. The effect on physical disk reliability remains unmeasured.
+
+Use `make PRECOMP_FIX=0` or `make jiffy PRECOMP_FIX=0` to keep the original
+behavior independently of `WD1772_FAST`. This adds `stock-precomp/` to the
+output path. Direct KickAssembler builds use `-define STOCK_PRECOMP`.
+
 ## How the directory cache works
 
 Each slot holds one 256-byte logical sector. The default build uses pages
