@@ -121,13 +121,21 @@ the JiffyDOS input with `-define ROM1581_JIFFYDOS`.
 WD1770 and leave it open for a WD1772.** Some boards label it JP1. The ROM
 reads the jumper at reset and cannot identify the chip itself.
 
-With J1 open, Commodore DOS and JiffyDOS originally select step-rate bits
-`01`. The [preliminary WD data sheet, page 6](https://hxc2001.com/download/datasheet/floppy/thirdparty/FDC/WesternDigital/WD1772.pdf#page=6)
-lists this as 3 ms on the WD1772. The [corrected timing table](https://atari-wiki.co.uk/index.php?title=WD1772_Floppy_Disk_Controller)
-and [VICE](https://github.com/VICE-Team/svn-mirror/blob/d42af9f885458934499c3c81957e5265e7d4d7bb/vice/src/drive/iec/wd1770.c#L56)
-give 12 ms for `01` and 3 ms for `11`. All cache builds now use `11` with
-J1 open for RESTORE, SEEK and all three STEP commands. J1 closed still selects
-`00` (6 ms).
+**Why change the step-rate bits from `01` to `11`?** With J1 open, the
+[original Commodore reset routine](https://github.com/mist64/cbmsrc/blob/master/DOS_1581/mrout.src#L67-L80)
+increments five command bytes, changing their two low bits from `00` to
+`01`. JiffyDOS does the same. Page 6 of the [preliminary Western Digital
+data sheet](https://hxc2001.com/download/datasheet/floppy/thirdparty/FDC/WesternDigital/WD1772.pdf#page=6)
+lists `01` as 3 ms on the WD1772. That entry may explain the original
+choice, although the source gives no reason for it.
+
+The [Atari Wiki discussion of WD1772 step rates](https://atari-wiki.co.uk/index.php?title=WD1772_Floppy_Disk_Controller)
+explains the error in the preliminary table. On the WD1772, `01` takes
+12 ms per step and `11` takes 3 ms. The [VICE controller timing table](https://github.com/VICE-Team/svn-mirror/blob/d42af9f885458934499c3c81957e5265e7d4d7bb/vice/src/drive/iec/wd1770.c#L54-L57)
+uses the same values and shows why J1 matters. On the WD1770, `11` takes
+30 ms. The default patch therefore selects `11` only with J1 open and
+keeps `00` (6 ms) with J1 closed. This applies to RESTORE, SEEK, STEP,
+STEP IN and STEP OUT in all cache builds.
 
 | Controller | J1 closed | J1 open |
 |---|---|---|
