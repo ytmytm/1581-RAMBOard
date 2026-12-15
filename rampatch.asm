@@ -13,6 +13,9 @@
 #endif
 
 .var patchSegments = "Base,PatchABBC,PatchAF8B"
+#if ROM1581_JIFFYDOS
+.eval patchSegments += ",JiffyJobIRQ"
+#endif
 #if !STOCK_STEP_RATE
 .eval patchSegments += ",WD1772Step"
 #endif
@@ -232,10 +235,20 @@ VerifyBoth:
 // 13. AF8B -- disable additive ROM checksum in reset routine
 //    Stock 318045-02 already has BNE $AF8D (offset $00 = no-op, error ignored).
 //    JiffyDOS restores BNE $AFC7 (offset $3A = jump to error/lockup).
-//    Force offset to $00 so the branch is never taken regardless of ROM contents.
+//    With offset $00 both paths continue at $AF8D.
 .segment PatchAF8B []
 		.pc = $AF8B "Disable additive ROM checksum"
 		bne *+2
+
+#if ROM1581_JIFFYDOS
+// Match 318045-02 at the final controller job dispatch.
+.segment JiffyJobIRQ []
+    .pc = $c160 "Redirect JiffyDOS job dispatch"
+    jmp $c5af
+    .pc = $c5af "Mask IRQs before entering the job"
+    sei
+    jmp ($0048)
+#endif
 
 #if !STOCK_STEP_RATE
 // J1 open: replace the five INCs with rate bits 11 (3 ms on WD1772).
