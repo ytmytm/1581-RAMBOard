@@ -4,6 +4,7 @@ set -eu
 cd "$(dirname "$0")/.."
 d=$(mktemp -d)
 echo "VICE logs and disk image: $d"
+controller=(-drive8wd177x "${WD177X:-1770}" -drive8j1 "${J1:--1}")
 make CACHE=directory OUT="$d/directory" all
 java -jar tools/KickAss.jar tests/read-bench.asm -odir "$d" -o "$d/bench.prg" >/dev/null
 python3 -c 'import sys;open(sys.argv[1],"wb").write(bytes([0,64])+bytes(range(256))*64)' "$d/payload"
@@ -113,7 +114,7 @@ r
 quit
 MON
     timeout 60 vice/vice/src/x64sc -default -pal -warp +sound -directory "$PWD/vice/vice/data" \
-        -drive8type 1581 -drive8truedrive -drive8ram2000 -dos1581 "$(realpath "$rom")" -8 "$d/$variant.d81" \
+        -drive8type 1581 -drive8truedrive -drive8ram2000 "${controller[@]}" -dos1581 "$(realpath "$rom")" -8 "$d/$variant.d81" \
         -initbreak 0xe5cd -moncommands "$d/monitor" -monlog -monlogname "$d/$variant.mon" \
         -limitcycles 160000000 > "$d/$variant.log" 2>&1
     cmp "$d/expected" "$d/$variant.data"
@@ -122,8 +123,17 @@ MON
     grep -aq NEW "$d/$variant.saved-dir"
     cmp "$d/$variant.before-save" "$d/$variant.saved-data"
     cmp "$d/$variant.dir" "$d/$variant.scratched"
-    grep -aq OTHER "$d/$variant.swapped"
-    grep -aq ALTERNATE "$d/$variant.swapped"
+    # With a 6 ms step, stock DOS can retain just the old title. Check
+    # every byte against the known fixture, including the new title on both patches.
+    if [ "$variant" = stock ]; then
+        LC_ALL=C sed 's/"PAYLOAD"  /"ALTERNATE"/' "$d/stock.dir" > "$d/stale-title"
+        LC_ALL=C sed 's/"BENCH /"OTHER /' "$d/stale-title" > "$d/expected-swap"
+    fi
+    if [ "$variant" = stock ] && cmp -s "$d/stale-title" "$d/stock.swapped"; then
+        echo "XFAIL: stock DOS returned BENCH with ALTERNATE immediately after the swap"
+    else
+        cmp "$d/expected-swap" "$d/$variant.swapped"
+    fi
     grep -aq SUB "$d/$variant.partition"
     grep -aq OTHER "$d/$variant.root"
     grep -aq ALTERNATE "$d/$variant.root"
@@ -138,7 +148,7 @@ done
 cmp "$d/stock.dir" "$d/patch.dir"
 cmp "$d/stock.dir" "$d/combined.dir"
 for variant in patch combined; do
-    for listing in swapped partition root many-saved many-scratched; do
+    for listing in partition root many-saved many-scratched; do
         cmp "$d/stock.$listing" "$d/$variant.$listing"
     done
 done
@@ -170,7 +180,7 @@ g
 quit
 MON
     timeout 30 vice/vice/src/x64sc -default -pal -warp +sound -directory "$PWD/vice/vice/data" \
-        -drive8type 1581 -drive8truedrive -drive8ram2000 -dos1581 "$d/directory/1581-318045-02-patched.bin" -8 "$d/test.d81" \
+        -drive8type 1581 -drive8truedrive -drive8ram2000 "${controller[@]}" -dos1581 "$d/directory/1581-318045-02-patched.bin" -8 "$d/test.d81" \
         -initbreak 0xe5cd -moncommands "$d/precomp.monitor" -monlog -monlogname "$d/precomp.mon" \
         -limitcycles 20000000 > "$d/precomp.log" 2>&1
     # A at the two WRITE SECTOR calls, their job results, then WRITE TRACK.

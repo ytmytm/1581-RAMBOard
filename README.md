@@ -81,6 +81,29 @@ For JiffyDOS, supply your own `rom/JiffyDOS_1581.bin`. Program the resulting
 32 KiB image into a compatible drive ROM replacement. The default images are
 `1581-318045-02-patched.bin` and `JiffyDOS_1581-patched.bin` in `build/directory/`.
 
+### JiffyDOS 1581 ROM and patches
+
+The **unmodified** 32 KiB `rom/JiffyDOS_1581.bin` used for testing reports
+`73,(C) 1989 JIFFYDOS 6.0 1581,00,00` on channel 15 after `UI`.
+Its SHA-256 is `ed5fd5b75b204c7134b6294584b80cd2b68611393549f68d0b21c5b9d1818525`.
+
+This JiffyDOS image matches the older 318045-01 ROM at all three locations
+listed in [AAY1581's ROM comparison](https://www.the-dreams.de/aay81/ROMVER.HTM).
+Every JiffyDOS build applies both changes from 318045-02.
+
+- **ROM checksum** — Setting the branch offset at `$AF8C` to zero lets
+  startup continue when the modified ROM fails the additive checksum.
+- **Controller interrupts** — At `$C160`, the ROM jumps to `$C5AF` and
+  executes `SEI` before `JMP ($0048)`. This masks IRQs on entry to each
+  controller job. In [VICE tests](doc/JIFFYDOS_ROM_DIFF_BY_FUNCTION.md#controller-dispatch-in-the-patched-jiffydos-rom),
+  the original JiffyDOS already had IRQs masked during normal operation.
+  We verified the safeguard by clearing the interrupt mask in the monitor.
+
+Both ROM families also bypass the ROM CRC check at `$ABBC` and include
+the selected [RAM cache](#cache-options). The [WD1772 seek-speed fix](#wd1772-seek-speed-and-jumper-j1)
+and [write precompensation fix](#write-precompensation-on-the-wd1770-and-wd1772)
+are enabled by default in both builds.
+
 ### Automated builds and releases
 
 GitHub Actions builds the three Commodore DOS cache variants on pushes to
@@ -156,9 +179,9 @@ For direct KickAssembler builds use `-define STOCK_STEP_RATE`.
 
 The [WD177x command table, page 6](https://colorcomputerarchive.com/coco/Documents/Manuals/Hardware/Western%20Digital%20Floppy%20Controller%20-%20WD177X.pdf#page=6)
 defines bit 1 of WRITE SECTOR and WRITE TRACK as active low. Clearing it
-enables precompensation. The [Commodore source](doc/DOS_1581/equate.src#L138)
-specifies a threshold of 43, but the [original routine](doc/DOS_1581/msub.src#L629-L647)
-sets the bit above the threshold and subtracts the first **sector** ID
+enables precompensation. The [Commodore source](https://github.com/mist64/cbmsrc/blob/master/DOS_1581/equate.src#L138)
+specifies a threshold of 43, but the [original routine](https://github.com/mist64/cbmsrc/blob/master/DOS_1581/msub.src#L629-L647)
+sets the bit at or above the threshold and subtracts the first **sector** ID
 from the track ID. On a standard disk that subtraction wraps at cylinder 0.
 
 The default patch subtracts the first physical track ID (`$8E`) instead.
@@ -192,7 +215,7 @@ describe the optional two-sided track buffer.
 
 ## Testing in VICE
 
-Build VICE with the supplied [1581 RAM expansion patch](vice-1581-ram-expansion.patch).
+Build VICE with the supplied [1581 RAM and controller patch](vice-1581-ram-expansion.patch).
 With the GTK3 VICE build dependencies installed:
 
 ```sh
@@ -204,10 +227,26 @@ make vice-build
 
 Use `make run DISK=mydisk.d81` or `make run-jiffy DISK=mydisk.d81`
 with a disposable disk image. The default is the local `tests/fixtures/test.d81`. Both targets select a true 1581 at device 8 and enable
-`-drive8ram2000`. For the automated read, write and disk-swap checks run
-`make test`. The local VICE build emulates a WD1770 but takes the open-J1
-path at reset, so the default patch selects 30 ms in this emulator. Use
-`make test WD1772_FAST=0` to compare cache variants at the original rate.
+`-drive8ram2000`. Rebuild VICE if you previously applied the RAM-only patch.
+Use a clean checkout for the commands above.
+
+The patched emulator defaults to a WD1770. At drive reset, automatic J1
+selection closes the jumper for a WD1770 and opens it for a WD1772.
+Use `WD177X` and `J1` with `make run`, `make run-jiffy` or `make test`.
+These select the emulated hardware. `WD1772_FAST` controls the ROM code.
+
+| Example | Equivalent VICE options | Patched step time |
+|---|---|---|
+| `make test WD177X=1770` | `-drive8wd177x 1770 -drive8j1 -1` | 6 ms |
+| `make test WD177X=1772` | `-drive8wd177x 1772 -drive8j1 -1` | 3 ms |
+| `make test WD177X=1770 J1=0` | `-drive8wd177x 1770 -drive8j1 0` (open) | 30 ms |
+| `make test WD177X=1772 J1=1` | `-drive8wd177x 1772 -drive8j1 1` (closed) | 6 ms |
+
+Run `tests/step-rate.sh` to check the reset commands and time a 29-cylinder
+seek for both controllers, both jumper positions and automatic selection.
+`make test` checks reads, writes and disk swaps. See the [performance report](PERFORMANCE-TEST.md#reproducing-the-measurements)
+for the older emulator settings used in the published measurements.
+
 For native CBM partition checks, run
 `python3 tests/partitions.py`, or `python3 tests/partitions.py --jiffy`
 to include your private JiffyDOS ROM. These tests generate their own disposable images and payloads, as does

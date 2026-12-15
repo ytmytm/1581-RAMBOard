@@ -19,7 +19,14 @@ directory-only write experiment has no stock baseline, so it shows totals only.
 | Directory | Standard track buffer plus 31 directory-track sector slots |
 | Combined | Full-cylinder cache plus 11 directory-track sector slots |
 
-The patched drive firmware is from commit `50b19bd`. Directory and combined modes invalidate the affected sector slot on a logical write.
+The published cache benchmarks use drive firmware from commit `50b19bd`,
+before the WD1772 step-rate, write precompensation and JiffyDOS interrupt
+changes. Directory and combined modes invalidate the affected sector slot
+on a logical write. The RAM-only VICE patch used a WD1770 with the ROM
+taking the open-J1 path, giving **12 ms per step**. The current emulator
+defaults to a WD1770 with J1 closed (6 ms). Selecting a WD1772 with J1 open
+gives 12 ms on stock DOS and 3 ms on the current default patch. Those
+differences affect workloads that move the head.
 
 ## Directory and file operations
 
@@ -145,6 +152,26 @@ to include your private `rom/JiffyDOS_1581.bin`. The script assembles the
 patched ROMs, creates disposable images and retains monitor logs and
 read-back data in the printed temporary directory.
 
+### Controller and J1 checks with the current emulator patch
+
+`tests/step-rate.sh` measures a seek from physical cylinder 39 to 10 on
+a generated D81. The monitor reads the 2 MHz **drive** stopwatch at
+`$CE89` and `$CE8F`. The counts include command and polling overhead.
+These measurements use Commodore DOS and the default directory build.
+
+| Controller | J1 | Stock cycles | Patched cycles | Step time (stock → patched) |
+|---|---|---:|---:|---|
+| WD1770 | Closed | 348,081 | 348,102 | 6 → 6 ms |
+| WD1770 | Open | 696,121 | 1,740,066 | 12 → 30 ms |
+| WD1772 | Open | 696,121 | 174,061 | 12 → 3 ms |
+| WD1772 | Closed | 348,081 | 348,102 | 6 → 6 ms |
+
+Automatic J1 selection matched the closed WD1770 and open WD1772 runs.
+During the immediate same-ID swap at 6 ms, stock DOS returned the old
+`BENCH` title with the new `ALTERNATE` file. The regression reports that
+exact stock listing as an expected failure. Both patched variants returned
+the complete `OTHER` listing on the first read.
+
 ## Reproducing the measurements
 
 Run from the project root with the patched VICE build and KickAssembler available.
@@ -152,14 +179,33 @@ The directory, partition and synthetic random-read tests generate their own
 images and payloads. Supply your own game image for the Turrican II workload
 using `--game-image`; `tests/fixtures/` holds local inputs and is ignored by Git.
 
+To reproduce the published Commodore DOS directory benchmark with the
+[current VICE patch](vice-1581-ram-expansion.patch), run
+
+```sh
+make test WD177X=1770 J1=0 WD1772_FAST=0 PRECOMP_FIX=0
+```
+
+This reproduced all 18 recorded cycle counts for stock, directory and
+combined. For a cache-only comparison at 6 ms, run `make test WD177X=1770`.
+Use `make test WD177X=1772` to include the faster seek rate. For historical
+JiffyDOS results, use the original firmware source from `50b19bd` since
+the current JiffyDOS build always applies the interrupt change.
+
+The Python workloads below assemble `rampatch.asm` directly and launch
+VICE with its defaults. To repeat the historical timings, use a separate
+copy of the project at `50b19bd` with that revision's RAM-only VICE patch
+and the indicated workload script. Running a historical script alone in
+a current checkout still uses the current firmware and emulator.
+
 | Workload | Command or historical revision |
 |---|---|
-| Directory, 16 KiB file, file 160 and directory after SAVE/SCRATCH | `make test` (stock, directory and combined); for cylinder use the same sequence with the `CACHE=cylinder` ROM |
+| Directory, 16 KiB file, file 160 and directory after SAVE/SCRATCH | Use the command above for stock, directory and combined. For cylinder use the same sequence with the `CACHE=cylinder` ROM and the same options. |
 | Shuffled 512-byte files | `git show 19fdd01:tests/random-read.py \| python3 -` |
 | Shuffled 12 KiB files | `python3 tests/random-read.py` |
 | Turrican II, startup followed by gameplay | `python3 tests/random-read.py --game-image tests/fixtures/Turrican_2_1992_Rainbow_Arts.d81` |
 
-To reproduce the all-file shuffle, run `git show 6a30f1d:tests/random-read.py | python3 - --game-image tests/fixtures/Turrican_2_1992_Rainbow_Arts.d81` from the current checkout. The historical scripts supply the workload and build the directory-cache variants from the current source.
+For the all-file shuffle workload, run `git show 6a30f1d:tests/random-read.py | python3 - --game-image tests/fixtures/Turrican_2_1992_Rainbow_Arts.d81`.
 
 Game image SHA-256: `2a97c071c1f71a76e44e7443bab6111c22c96d0840eb02139103521247d005d1`.
 

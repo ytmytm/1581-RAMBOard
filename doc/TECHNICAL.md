@@ -1,5 +1,10 @@
 # 1581 Full-Track Cache: Technical Specification
 
+This document covers the optional `CACHE=cylinder` build. The default
+[directory cache](../README.md#how-the-directory-cache-works) uses different
+hooks. The WD177x and JiffyDOS changes in sections 5.14–5.16 apply to all
+cache modes with the corresponding ROM and options.
+
 ## 1. Current state analysis
 
 ### 1.1. RAM memory map (`$0000-$1FFF`)
@@ -194,20 +199,17 @@ CF63: 60        RTS
 
 ```
 CF5A: 4C 64 CF  JMP $CF64         ; CACHE HIT (skip side comparison)
-CF5D: EA        NOP               ; dead code fill
-CF5E: EA        NOP
-CF5F: EA        NOP
+CF5D-CF5F: unchanged, skipped by the jump
 ```
 
 **Change:**
 
 ```
 Address      Orig.              New                Description
-$CF5A-CF5F   A5 96 C5 97       4C 64 CF EA        JMP $CF64 + NOP padding
-             D0 03             EA EA
+$CF5A-CF5C   A5 96 C5          4C 64 CF           JMP $CF64
 ```
 
-6 bytes changed in place.
+3 bytes changed in place.
 
 ---
 
@@ -376,7 +378,9 @@ C8A7: 4C E2 CD  JMP $CDE2         ; original return (check next jobs)
 
 **Key trick**: temporarily changing `$8C` from `$0C` to `$20`. Routine `$C900` uses `$8C` as the cache base (through `$CFB7` and `$CB8D`). After the change: `$CFB7` sets the cache pointer to `$2000` instead of `$0C00`, `$CB8D` computes sector addresses from `$2000` upward, and the wrap-around at `$C9AE` returns to `$2000`. After reading side 1, `$8C` is always restored to `$0C`.
 
-**Safety**: `$C900` runs inside the timer B interrupt, preemption is not possible. No other routines use `$8C` during track read.
+The controller can run through timer B, BRK or a direct JiffyDOS call.
+At job dispatch the patched ROM masks IRQs (section 5.16). The read and
+error exits must both restore `$8C` before the next job uses the cache.
 
 ---
 
@@ -459,18 +463,17 @@ C12E: 4C 00 C6  JMP $C600         ; write cache
 
 ```
 C129: 4C D3 C8  JMP $C8D3         ; -> cache write prep patch
-C12C-C130: EA   NOP fill          (dead code; $C131 must remain intact)
+C12C-C130: unchanged, skipped by the jump
 ```
 
 **Change:**
 
 ```
 Address      Orig.                New                 Description
-$C129-C130   A5 97 20 C0 CF      4C D3 C8 EA EA      JMP patch + NOP fill
-             4C 00 C6             EA EA EA
+$C129-C12B   A5 97 20            4C D3 C8            JMP patch
 ```
 
-8 bytes changed.
+3 bytes changed.
 
 **Patch in free area (`$C8D3-$C8DC`):**
 
@@ -645,6 +648,33 @@ $AF8B    D0 00        D0 00    (318045-02: unchanged, already disabled)
 1 byte changed (JiffyDOS only). Safe for stock ROM where `$AF8B` already contains `D0 00`.
 
 
+### 5.14. WD1772 step rate (`WD1772_FAST=1`)
+
+With J1 open, the [original reset routine](https://github.com/mist64/cbmsrc/blob/master/DOS_1581/mrout.src#L67-L80)
+increments the five Type I command bytes at `$01DA–$01DE`. The replacement
+loop at `$C377` ORs each byte with `$03`, selecting 3 ms instead of 12 ms on
+a WD1772. The final DEY sets Z, so BEQ goes directly to `$C38B`. With J1
+closed the original BNE at `$C375` skips the loop and retains 6 ms.
+
+### 5.15. Write precompensation (`PRECOMP_FIX=1`)
+
+The [original routine](https://github.com/mist64/cbmsrc/blob/master/DOS_1581/msub.src#L629-L647)
+subtracts the first sector ID. The patch subtracts the first physical
+track ID (`$8E`). Selecting a CBM partition changes `$90` and leaves `$8E`
+unchanged. At cylinder 43 and above, BCS selects the path that clears
+bit 1 of WRITE SECTOR and WRITE TRACK, enabling precompensation. Below
+43, ORA and STA preserve the clear carry so BCC skips the enable path.
+Formatting and cache writes already call `$CFE3`. SP_WRITE now uses five
+NOP bytes to call it with the verified target cylinder from `$88`.
+
+### 5.16. JiffyDOS controller dispatch
+
+JiffyDOS 6.0 calls the controller directly at `$E409` during fast transfers.
+As in 318045-02, the jump at `$C160` now goes through `SEI` at `$C5AF`
+before `JMP ($0048)`. This adds five drive cycles. The [IRQ test](JIFFYDOS_ROM_DIFF_BY_FUNCTION.md#controller-dispatch-in-the-patched-jiffydos-rom)
+verified the mask with I deliberately cleared. Normal transfers already
+had I set in the original JiffyDOS image.
+
 ## 6. Complete hex dump of new code (`$C865-$C8FE`)
 
 ```
@@ -661,8 +691,8 @@ C89F:  A9 0C 85 8C A9 FF 85 97 4C E2 CD
 C8AA:  48 A9 0C 85 8C 68 4C CC CD                 Error patch (9 bytes)
 
 C8B3:  A5 96 D0 0E A9 20 85 8C A9 01 85 96       Write exit patch
-C8BD:  20 C0 CF 4C 00 C6 A9 0C 85 8C A9 00       (32 bytes)
-C8C9:  85 96 20 C0 CF 4C DD C8                    (JMP VerifyBoth)
+C8BF:  20 C0 CF 4C 00 C6 A9 0C 85 8C A9 00       (32 bytes)
+C8CB:  85 96 20 C0 CF 4C DD C8                    (JMP VerifyBoth)
 
 C8D3:  A9 00 85 96 20 C0 CF 4C 00 C6              Write prep (10 bytes)
 
@@ -674,47 +704,43 @@ C8FF:  FF  (1 byte free)
 ```
 
 
-## 7. Complete table of changes to existing ROM
+## 7. Changes outside the full-cylinder code block
+
+The table shows differing bytes for `CACHE=cylinder` with both WD177x fixes
+enabled. Only the JiffyDOS image needs the three revision 2 changes.
 
 ```
-Address      Orig. bytes          New bytes            Change
----------    ----------------     ----------------     -------------------
-$ABBC-ABBD   CC 00                28 60                Disable ROM CRC
-                                                       (PLP; RTS)
-
-$AF8B        D0 3A (JiffyDOS)    D0 00                Disable additive ROM
-             D0 00 (318045-02)   D0 00                checksum (BNE *+2)
-
-$C129-C130   A5 97 20 C0 CF      4C D3 C8 EA EA       JMP cache_write_prep
-             4C 00 C6             EA EA EA              + NOP fill (8 B)
-
-$C1A5-C1A6   00 C9                7D C8                READ_DV -> wrapper
-$C1B5-C1B6   00 C9                7D C8                WRITE_DV -> wrapper
-$C1DB-C1DC   00 C9                7D C8                TREAD_DV -> wrapper
-$C1DD-C1DE   00 C9                7D C8                TWRT_DV -> wrapper
-
-$C571-C572   85 97                EA EA                SIDE_DV: NOP STA $97
-$C59E-C59F   85 97                EA EA                BUFMOVE_DV: NOP STA $97
-
-$C6D2-C6D3   CC CD                AA C8                Write err -> err patch
-$C6D5-C6D6   E1 C9                B3 C8                Write ok -> write patch
-
-$C9DC-C9DD   E2 CD                87 C8                Read ok -> read patch
-$C9DF-C9E0   CC CD                AA C8                Read err -> err patch
-
-$CAE1-CAE3   CC CD                AA C8                Verify err -> ErrorExit
-
-$CB92        20                   34                   Cache boundary
-
-$CF15-CF17   09 80 95             4C 65 C8             JMP JTRANS_TS patch
-$CF5A-CF5F   A5 96 C5 97          4C 64 CF EA          Skip side comparison
-             D0 03                EA EA                 in cache-hit
+Address      Original          Patched           Purpose
+$ABBC-ABBD   CC 00             28 60             Skip ROM CRC
+$AF8C        3A                00                Ignore additive checksum (JiffyDOS)
+$C129-C12B   A5 97 20          4C D3 C8          Jump to write preparation
+$C160-C162   6C 48 00          4C AF C5          Redirect dispatch (JiffyDOS)
+$C1A5-C1A6   00 C9             7D C8             READ_DV
+$C1B5-C1B6   00 C9             7D C8             WRITE_DV
+$C1DB-C1DE   00 C9 00 C9       7D C8 7D C8       TREAD_DV and TWRT_DV
+$C377-C37B   EE DA 01 EE DB    A0 05 B9 D9 01    WD1772 loop
+$C37C-C380   01 EE DC 01 EE    09 03 99 D9 01    Set step-rate bits
+$C381-C385   DD 01 EE DE 01    88 D0 F5 F0 05    Loop and branch to success
+$C571-C572   85 97             EA EA             Preserve side marker
+$C59E-C59F   85 97             EA EA             Preserve side marker
+$C5AF-C5B2   FF FF FF FF       78 6C 48 00       Mask IRQs and dispatch (JiffyDOS)
+$C6D2-C6D3   CC CD             AA C8             Write error
+$C6D5-C6D6   E1 C9             B3 C8             Write success
+$C72E-C732   EA EA EA EA EA    A5 88 20 E3 CF    SP_WRITE precompensation
+$C9DC-C9DD   E2 CD             87 C8             Read success
+$C9DF-C9E0   CC CD             AA C8             Read error
+$CAE2-CAE3   CC CD             AA C8             Verify error
+$CB93        20                34                Cache boundary
+$CF15-CF17   09 80 95          4C 65 C8          JTRANS_TS
+$CF5A-CF5C   A5 96 C5          4C 64 CF          Skip side comparison
+$CFE5        94                8E                Subtract first track ID
+$CFE8        90                B0                Enable from cylinder 43
+$CFFA        B0                90                Skip enable below cylinder 43
 ```
 
-Total: 38 bytes changed in existing ROM code (37 + 1 byte at `$AF8B`).
-Plus: 154 bytes of new code in free area `$C865-$C8FE` (1 byte free).
-Note: the `$AF8B` patch changes 1 byte only in JiffyDOS (318045-02 already has `D0 00`).
-
+Outside `$C865–$C8FE`, 57 bytes differ in Commodore DOS and 65 in JiffyDOS.
+The 154-byte code block changes 153 bytes because one byte already equals
+`$FF`. The totals are 210 and 218 differing bytes respectively.
 
 ## 8. Routines that do NOT require changes
 
@@ -889,7 +915,13 @@ See [the main README](../README.md) for the wiring diagram.
 
 ### VICE emulator
 
-In the VICE emulator, no hardware modeling is needed -- just extend the RAM table from 8K to 16K and map `$2000-$3FFF` as normal RAM. VICE does not emulate individual logic gates, only the address space. See `vice-1581-ram-expansion.patch`.
+The [VICE patch](../vice-1581-ram-expansion.patch) maps expansion RAM at
+`$2000–$3FFF` and selects the WD1770 or WD1772 step-rate table at drive
+reset. For the ROM probe at `$4008`, the low byte of the 8520 event counter
+counts drive clock cycles with J1 closed and holds the written value with
+J1 open. This models the low-byte probe only. It does not implement a full
+24-bit 8520 counter or magnetic write precompensation. See the
+[VICE options](../README.md#testing-in-vice).
 
 ---
 

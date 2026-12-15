@@ -10,6 +10,230 @@ index 7c26458e52..7cf86ede1c 100644
          return 1;
      }
      return 0;
+diff --git a/vice/src/drive/iec/cia1581d.c b/vice/src/drive/iec/cia1581d.c
+index 58a2984174..2f92fe9086 100644
+--- a/vice/src/drive/iec/cia1581d.c
++++ b/vice/src/drive/iec/cia1581d.c
+@@ -35,6 +35,7 @@
+ #include "drive.h"
+ #include "drivetypes.h"
+ #include "iecbus.h"
++#include "iec-resources.h"
+ #include "iecdrive.h"
+ #include "interrupt.h"
+ #include "lib.h"
+@@ -45,6 +46,8 @@
+
+ typedef struct drivecia1581_context_s {
+     unsigned int number;
++    int j1_closed;
++    uint8_t tod_base;
+     struct drive_s *drive;
+     struct iecbus_s *iecbus;
+ } drivecia1581_context_t;
+@@ -52,17 +55,36 @@ typedef struct drivecia1581_context_s {
+
+ void cia1581_store(diskunit_context_t *ctxptr, uint16_t addr, uint8_t data)
+ {
++    if ((addr & 15) == CIA_TOD_TEN && !(ctxptr->cia1581->c_cia[CIA_CRB] & CIA_CRB_ALARM)) {
++        drivecia1581_context_t *p = ctxptr->cia1581->prv;
++        p->tod_base = data - (p->j1_closed ? *ctxptr->clk_ptr : 0);
++    }
+     ctxptr->cpu->cpu_last_data = data;
+     ciacore_store(ctxptr->cia1581, addr, data);
+ }
+
++/* J1 feeds PHI2 to the 8520 event counter. DOS probes its low byte. */
++static uint8_t tod_low(diskunit_context_t *ctxptr)
++{
++    drivecia1581_context_t *p = ctxptr->cia1581->prv;
++    return p->tod_base + (p->j1_closed ? *ctxptr->clk_ptr : 0);
++}
++
+ uint8_t cia1581_read(diskunit_context_t *ctxptr, uint16_t addr)
+ {
+-    return ctxptr->cpu->cpu_last_data = ciacore_read(ctxptr->cia1581, addr);
++    uint8_t data = ciacore_read(ctxptr->cia1581, addr);
++    if ((addr & 15) == CIA_TOD_TEN) {
++        data = tod_low(ctxptr);
++        ctxptr->cia1581->last_read = data;
++    }
++    return ctxptr->cpu->cpu_last_data = data;
+ }
+
+ uint8_t cia1581_peek(diskunit_context_t *ctxptr, uint16_t addr)
+ {
++    if ((addr & 15) == CIA_TOD_TEN) {
++        return tod_low(ctxptr);
++    }
+     return ciacore_peek(ctxptr->cia1581, addr);
+ }
+
+@@ -101,6 +123,8 @@ static void do_reset_cia(cia_context_t *cia_context)
+
+     cia1581p = (drivecia1581_context_t *)(cia_context->prv);
+
++    cia1581p->j1_closed = iec_1581_j1_closed(cia1581p->number);
++    cia1581p->tod_base = cia1581p->j1_closed ? -*cia_context->clk_ptr : 0;
+     cia1581p->drive->led_status = 1;
+ }
+
+@@ -262,8 +286,7 @@ void cia1581_setup_context(diskunit_context_t *ctxptr)
+     cia->rmw_flag = &(ctxptr->cpu->rmw_flag);
+     cia->clk_ptr = ctxptr->clk_ptr;
+
+-    /* FIXME: incorrect, J1 closed = 1, J1 open, no ticks at all */
+-    cia1581_set_timing(cia, 1000000, 50);
++    cia1581_set_timing(cia, 2000000, 0);
+
+     ciacore_setup_context(cia);
+
+@@ -296,7 +319,7 @@ void cia1581_set_timing(cia_context_t *cia_context, int tickspersec, int powerfr
+ {
+     cia_context->power_freq = powerfreq;
+     cia_context->ticks_per_sec = (CLOCK)tickspersec;
+-    cia_context->todticks = tickspersec / powerfreq;
++    cia_context->todticks = powerfreq ? tickspersec / powerfreq : 100000;
+     cia_context->power_tickcounter = 0;
+     cia_context->power_ticks = 0;
+ }
+diff --git a/vice/src/drive/iec/iec-cmdline-options.c b/vice/src/drive/iec/iec-cmdline-options.c
+index 7a0a7e8a7d..ebaa4f9392 100644
+--- a/vice/src/drive/iec/iec-cmdline-options.c
++++ b/vice/src/drive/iec/iec-cmdline-options.c
+@@ -100,6 +100,12 @@ static cmdline_option_t cmd_drive[] =
+     { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+       NULL, NULL, NULL, NULL,
+       "<Size>", "Fixed Disk Size" },
++    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
++      NULL, NULL, NULL, NULL,
++      "<1770|1772>", "Select the 1581 WD controller" },
++    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
++      NULL, NULL, NULL, NULL,
++      "<-1|0|1>", "Set 1581 J1 (-1: match controller, 0: open, 1: closed)" },
+     CMDLINE_LIST_END
+ };
+
+@@ -144,11 +150,16 @@ int iec_cmdline_options_init(void)
+         cmd_drive[10].resource_name
+             = lib_msprintf("Drive%iFixedSize", dnr + 8);
+
++        cmd_drive[11].name = lib_msprintf("-drive%iwd177x", dnr + 8);
++        cmd_drive[11].resource_name = lib_msprintf("Drive%iWD177x", dnr + 8);
++        cmd_drive[12].name = lib_msprintf("-drive%ij1", dnr + 8);
++        cmd_drive[12].resource_name = lib_msprintf("Drive%iJ1", dnr + 8);
++
+         if (cmdline_register_options(cmd_drive) < 0) {
+             return -1;
+         }
+
+-        for (i = 0; i < 11; i++) {
++        for (i = 0; i < 13; i++) {
+             lib_free(cmd_drive[i].name);
+             lib_free(cmd_drive[i].resource_name);
+         }
+diff --git a/vice/src/drive/iec/iec-resources.c b/vice/src/drive/iec/iec-resources.c
+index c62d49ad23..f7e8334c6a 100644
+--- a/vice/src/drive/iec/iec-resources.c
++++ b/vice/src/drive/iec/iec-resources.c
+@@ -337,6 +337,37 @@ static const resource_string_t resources_string[] = {
+     RESOURCE_STRING_LIST_END
+ };
+
++static int wd177x[NUM_DISK_UNITS];
++static int drive_j1[NUM_DISK_UNITS];
++
++static int set_wd177x(int val, void *param)
++{
++    if (val != 1770 && val != 1772) {
++        return -1;
++    }
++    wd177x[vice_ptr_to_uint(param)] = val;
++    return 0;
++}
++
++static int set_j1(int val, void *param)
++{
++    if (val < -1 || val > 1) {
++        return -1;
++    }
++    drive_j1[vice_ptr_to_uint(param)] = val;
++    return 0;
++}
++
++int iec_1581_is1772(unsigned int dnr)
++{
++    return wd177x[dnr] == 1772;
++}
++
++int iec_1581_j1_closed(unsigned int dnr)
++{
++    return drive_j1[dnr] == -1 ? !iec_1581_is1772(dnr) : drive_j1[dnr];
++}
++
+ static resource_int_t res_drive[] = {
+     { NULL, 0, RES_EVENT_SAME, NULL,
+       NULL, set_drive_ram2, NULL },
+@@ -348,6 +379,10 @@ static resource_int_t res_drive[] = {
+       NULL, set_drive_ram8, NULL },
+     { NULL, 0, RES_EVENT_SAME, NULL,
+       NULL, set_drive_rama, NULL },
++    { NULL, 1770, RES_EVENT_SAME, NULL,
++      NULL, set_wd177x, NULL },
++    { NULL, -1, RES_EVENT_SAME, NULL,
++      NULL, set_j1, NULL },
+     RESOURCE_INT_LIST_END
+ };
+
+@@ -380,6 +415,13 @@ int iec_resources_init(void)
+         res_drive[4].value_ptr = &(unit->drive_rama_enabled);
+         res_drive[4].param = vice_uint_to_ptr(dnr);
+
++        res_drive[5].name = lib_msprintf("Drive%iWD177x", dnr + 8);
++        res_drive[5].value_ptr = &wd177x[dnr];
++        res_drive[5].param = vice_uint_to_ptr(dnr);
++        res_drive[6].name = lib_msprintf("Drive%iJ1", dnr + 8);
++        res_drive[6].value_ptr = &drive_j1[dnr];
++        res_drive[6].param = vice_uint_to_ptr(dnr);
++
+         if (resources_register_int(res_drive) < 0) {
+             return -1;
+         }
+@@ -389,6 +431,8 @@ int iec_resources_init(void)
+         lib_free(res_drive[2].name);
+         lib_free(res_drive[3].name);
+         lib_free(res_drive[4].name);
++        lib_free(res_drive[5].name);
++        lib_free(res_drive[6].name);
+
+         res_string[0].name = lib_msprintf("Drive%iFixedSize", dnr + 8);
+         res_string[0].value_ptr = &(unit->fixed_size_text);
+diff --git a/vice/src/drive/iec/iec-resources.h b/vice/src/drive/iec/iec-resources.h
+index fd327731d2..7c093d77ba 100644
+--- a/vice/src/drive/iec/iec-resources.h
++++ b/vice/src/drive/iec/iec-resources.h
+@@ -27,6 +27,8 @@
+ #ifndef VICE_IEC_RESOURCES_H
+ #define VICE_IEC_RESOURCES_H
+
++int iec_1581_is1772(unsigned int dnr);
++int iec_1581_j1_closed(unsigned int dnr);
+ int iec_resources_init(void);
+ void iec_resources_shutdown(void);
+
+diff --git a/vice/src/drive/iec/iec.c b/vice/src/drive/iec/iec.c
+index c93f0f6d74..2eceffa511 100644
+--- a/vice/src/drive/iec/iec.c
++++ b/vice/src/drive/iec/iec.c
+@@ -107,7 +107,7 @@ void iec_drive_reset(struct diskunit_context_s *drv)
+
+     if (drv->type == DRIVE_TYPE_1581) {
+         ciacore_reset(drv->cia1581);
+-        wd1770_reset(drv->wd1770);
++        wd1770_reset(drv->wd1770, iec_1581_is1772(drv->mynumber));
+     } else {
+         ciacore_disable(drv->cia1581);
+     }
 diff --git a/vice/src/drive/iec/memiec.c b/vice/src/drive/iec/memiec.c
 index 7dceebb830..d21149e9c3 100644
 --- a/vice/src/drive/iec/memiec.c
@@ -24,3 +248,31 @@ index 7dceebb830..d21149e9c3 100644
          drivemem_set_func(cpud, 0x40, 0x60, cia1581_read, cia1581_store, cia1581_peek, NULL, 0);
          drivemem_set_func(cpud, 0x60, 0x80, wd1770d_read, wd1770d_store, wd1770d_peek, NULL, 0);
          drivemem_set_func(cpud, 0x80, 0x100, drive_read_rom, NULL, drive_peek_rom, drv->trap_rom, 0x8000fffd);
+diff --git a/vice/src/drive/iec/wd1770.c b/vice/src/drive/iec/wd1770.c
+index dec51ae388..00b84e94dd 100644
+--- a/vice/src/drive/iec/wd1770.c
++++ b/vice/src/drive/iec/wd1770.c
+@@ -928,8 +928,9 @@ void wd1770d_dump(diskunit_context_t *ctx)
+     mon_out("Status:$%02x Data:$%02x\n", drv->status, drv->data);
+ }
+
+-void wd1770_reset(wd1770_t *drv)
++void wd1770_reset(wd1770_t *drv, int is1772)
+ {
++    drv->is1772 = is1772;
+     drv->type = 0;
+     drv->status = 0;
+     drv->track = 0;
+diff --git a/vice/src/drive/iec/wd1770.h b/vice/src/drive/iec/wd1770.h
+index c9496f2541..a113ba9402 100644
+--- a/vice/src/drive/iec/wd1770.h
++++ b/vice/src/drive/iec/wd1770.h
+@@ -47,7 +47,7 @@ uint8_t wd1770d_read(struct diskunit_context_s *drv, uint16_t addr);
+ uint8_t wd1770d_peek(struct diskunit_context_s *drv, uint16_t addr);
+ void wd1770d_dump(struct diskunit_context_s *drv);
+
+-void wd1770_reset(wd1770_t *drv);
++void wd1770_reset(wd1770_t *drv, int is1772);
+
+ void wd1770_set_side(wd1770_t *drv, int side);
+ void wd1770_set_motor(wd1770_t *drv, int on);

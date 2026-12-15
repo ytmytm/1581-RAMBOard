@@ -74,3 +74,10 @@ track when loading the next file.
 [2026-12-02]
 A few more partition tests, plus cleanup of files and documentation. Releasing
 on GitHub today.
+
+[2026-12-16]
+After Sukkopera's questions about WD1770/72 head seek time there is a new set of corrections:
+faster seek on WD1772 (I don't have one so I can only verify that with wrong J1 setting mine will work slower)
+correct precompensation setting - enabled on high tracks, disabled on low tracks (it was opposite and there was a second bug in the routine)
+apply corrections from -02 ROM to JiffyDOS (based apparently on -01), but this probably changes nothing
+
