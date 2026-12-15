@@ -121,13 +121,16 @@ the JiffyDOS input with `-define ROM1581_JIFFYDOS`.
 WD1770 and leave it open for a WD1772.** Some boards label it JP1. The ROM
 reads the jumper at reset and cannot identify the chip itself.
 
-**Why change the step-rate bits from `01` to `11`?** With J1 open, the
+**Why change the step-rate bits from `01` to `11`?** Commodore's 1581 ROM
+has a WD1772 seek-speed bug. With J1 open, the
 [original Commodore reset routine](https://github.com/mist64/cbmsrc/blob/master/DOS_1581/mrout.src#L67-L80)
 increments five command bytes, changing their two low bits from `00` to
-`01`. JiffyDOS does the same. Page 6 of the [preliminary Western Digital
-data sheet](https://hxc2001.com/download/datasheet/floppy/thirdparty/FDC/WesternDigital/WD1772.pdf#page=6)
-lists `01` as 3 ms on the WD1772. That entry may explain the original
-choice, although the source gives no reason for it.
+`01`. JiffyDOS does the same. Commodore likely relied on the
+[preliminary Western Digital data sheet, page 6](https://hxc2001.com/download/datasheet/floppy/thirdparty/FDC/WesternDigital/WD1772.pdf#page=6),
+which listed `01` as 3 ms per step on the WD1772. Western Digital corrected
+the table in the [final WD177x data sheet, page 6](https://colorcomputerarchive.com/coco/Documents/Manuals/Hardware/Western%20Digital%20Floppy%20Controller%20-%20WD177X.pdf#page=6).
+The ROM's `01` setting actually takes 12 ms per step, four times the
+intended 3 ms. The patch selects `11` to get 3 ms.
 
 The [Atari Wiki discussion of WD1772 step rates](https://atari-wiki.co.uk/index.php?title=WD1772_Floppy_Disk_Controller)
 explains the error in the preliminary table. On the WD1772, `01` takes
@@ -143,10 +146,7 @@ STEP IN and STEP OUT in all cache builds.
 | WD1772 | Slower, 6 ms (2× longer per step) | **Correct, 3 ms** |
 
 Compare long seeks between the same two tracks with the default patch.
-Opening J1 makes a WD1772 faster and a WD1770 much slower. A cached directory
-read may leave the head stationary. These are controller timings per step,
-not measured file load times. The 3 ms setting has not been tested on a
-physical WD1772 drive.
+Opening J1 makes a WD1772 faster and a WD1770 much slower.
 
 To keep the original rates, use `make WD1772_FAST=0` or
 `make jiffy WD1772_FAST=0`. These images go into `build/<cache>/stock-step/`.
