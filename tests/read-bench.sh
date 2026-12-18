@@ -2,17 +2,26 @@
 # Run from any directory. Requires the local patched VICE build and KickAss.
 set -eu
 cd "$(dirname "$0")/.."
+target=all
+original=rom/1581-rom.318045-02.bin
+patched=1581-318045-02-patched.bin
+if [ "${1:-}" = jiffy ]; then
+    target=jiffy
+    original=rom/JiffyDOS_1581.bin
+    patched=JiffyDOS_1581-patched.bin
+fi
+echo "Testing $original and its cache variants"
 d=$(mktemp -d)
 echo "VICE logs and disk image: $d"
 controller=(-drive8wd177x "${WD177X:-1770}" -drive8j1 "${J1:--1}")
-make CACHE=directory OUT="$d/directory" all
+for mode in directory cylinder combined; do
+    make CACHE="$mode" OUT="$d/$mode" "$target" >/dev/null
+done
 java -jar tools/KickAss.jar tests/read-bench.asm -odir "$d" -o "$d/bench.prg" >/dev/null
 python3 -c 'import sys;open(sys.argv[1],"wb").write(bytes([0,64])+bytes(range(256))*64)' "$d/payload"
 vice/vice/src/c1541 -format bench,81 d81 "$d/test.d81" -write "$d/payload" payload
 vice/vice/src/c1541 -format other,81 d81 "$d/other.d81" -write "$d/payload" alternate
 tail -c +3 "$d/payload" > "$d/expected"
-make CACHE=cylinder OUT="$d/cylinder" all >/dev/null
-make CACHE=combined OUT="$d/combined" all >/dev/null
 # Force name lookup past both the 11-slot boundary and the head switch.
 printf '\000\100\252' > "$d/tiny"
 printf '\000\100\125' > "$d/last"
@@ -20,9 +29,9 @@ files=()
 for i in $(seq 0 158); do files+=(-write "$d/tiny" "f$i"); done
 vice/vice/src/c1541 -format many,81 d81 "$d/many.d81" "${files[@]}" -write "$d/last" f159 > "$d/fixture.log"
 for variant in stock patch cylinder combined; do
-    rom=rom/1581-rom.318045-02.bin
-    if [ "$variant" = patch ]; then rom="$d/directory/1581-318045-02-patched.bin"; fi
-    if [ "$variant" = combined ] || [ "$variant" = cylinder ]; then rom="$d/$variant/1581-318045-02-patched.bin"; fi
+    rom=$original
+    if [ "$variant" = patch ]; then rom="$d/directory/$patched"; fi
+    if [ "$variant" = combined ] || [ "$variant" = cylinder ]; then rom="$d/$variant/$patched"; fi
     cp "$d/many.d81" "$d/$variant-many.d81"
     cp "$d/test.d81" "$d/$variant.d81"
     cp "$d/other.d81" "$d/$variant-other.d81"
@@ -130,7 +139,9 @@ MON
         LC_ALL=C sed 's/"PAYLOAD"  /"ALTERNATE"/' "$d/stock.dir" > "$d/stale-title"
         LC_ALL=C sed 's/"BENCH /"OTHER /' "$d/stale-title" > "$d/expected-swap"
     fi
-    if [ "$variant" = stock ] && cmp -s "$d/stale-title" "$d/stock.swapped"; then
+    if [ "$variant" = stock ] && [ "$target" = jiffy ] && cmp -s "$d/stock.dir" "$d/stock.swapped"; then
+        echo "XFAIL: unpatched JiffyDOS returned the previous directory immediately after the swap"
+    elif [ "$variant" = stock ] && cmp -s "$d/stale-title" "$d/stock.swapped"; then
         echo "XFAIL: stock DOS returned BENCH with ALTERNATE immediately after the swap"
     else
         cmp "$d/expected-swap" "$d/$variant.swapped"
@@ -179,7 +190,7 @@ g
 quit
 MON
     timeout 30 vice/vice/src/x64sc -default -pal -warp +sound -directory "$PWD/vice/vice/data" \
-        -drive8type 1581 -drive8truedrive -drive8ram2000 "${controller[@]}" -dos1581 "$d/directory/1581-318045-02-patched.bin" -8 "$d/test.d81" \
+        -drive8type 1581 -drive8truedrive -drive8ram2000 "${controller[@]}" -dos1581 "$d/directory/$patched" -8 "$d/test.d81" \
         -initbreak 0xe5cd -moncommands "$d/precomp.monitor" -monlog -monlogname "$d/precomp.mon" \
         -limitcycles 20000000 > "$d/precomp.log" 2>&1
     # A at the two WRITE SECTOR calls, their job results, then WRITE TRACK.
@@ -187,4 +198,4 @@ MON
     test "$commands" = "A8 00 AA 00 FA"
 fi
 
-python3 tests/burst-cache.py "$d" "${controller[@]}"
+python3 tests/burst-cache.py "$d" "$original" "$patched" "${controller[@]}"

@@ -4,6 +4,7 @@ import subprocess
 import sys
 
 work = Path(sys.argv[1])
+original, patched = sys.argv[2:4]
 image = bytearray((work / "test.d81").read_bytes())
 # Distinguish every page, including adjacent halves of a physical sector.
 image[:20480] = bytes((i ^ (i >> 8)) & 255 for i in range(20480))
@@ -38,11 +39,11 @@ for mode in ["stock", "directory", "cylinder", "combined"]:
     disk.write_bytes(image)
     cylinder = mode in ("cylinder", "combined")
     script.write_text("\n".join(monitor + (error if cylinder else []) + ["quit", ""]))
-    rom = "rom/1581-rom.318045-02.bin" if mode == "stock" else work / mode / "1581-318045-02-patched.bin"
+    rom = original if mode == "stock" else work / mode / patched
     with (work / f"{mode}-burst.log").open("w") as log:
         subprocess.run(["vice/vice/src/x64sc", "-default", "-pal", "-warp", "+sound",
                         "-directory", "vice/vice/data", "-drive8type", "1581", "-drive8truedrive",
-                        "-drive8ram2000", *sys.argv[2:], "-dos1581", rom, "-8", disk, "-initbreak", "0xe5cd",
+                        "-drive8ram2000", *sys.argv[4:], "-dos1581", rom, "-8", disk, "-initbreak", "0xe5cd",
                         "-moncommands", script, "-monlog", "-monlogname", work / f"{mode}-burst.mon",
                         "-limitcycles", "20000000"], check=True, timeout=30, stdout=log, stderr=log)
     for i, (track, page) in enumerate(requests):

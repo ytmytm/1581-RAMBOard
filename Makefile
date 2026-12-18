@@ -93,8 +93,12 @@ run run-jiffy: vice-setup
 	@test -f "$(DISK)" || { echo 'Set DISK to an existing D81 image.' >&2; exit 1; }
 	$(X64) -directory "$(VICE_DATA)" $(DRIVE_FLAGS) -dos1581 "$(abspath $(RUN_ROM))" -sounddev dummy -8 "$(DISK)"
 
-test: vice-setup ## Run VICE read/write, directory and disk-swap regression tests.
+test: vice-setup ## Run VICE regression tests, including JiffyDOS when available.
 	tests/read-bench.sh
+ifneq ($(wildcard $(JIFFY)),)
+	tests/read-bench.sh jiffy
+	tests/jiffy-irq.sh
+endif
 
 clean: ## Remove generated ROMs and assembler output for the selected CACHE.
 	$(RM) "$(PATCHED)" "$(PATCHED_JIFFY)" "$(OUT)/rampatch.sym" "$(OUT)/rampatch.vs" "$(OUT)/rampatch.log"

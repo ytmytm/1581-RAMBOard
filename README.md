@@ -244,7 +244,18 @@ These select the emulated hardware. `WD1772_FAST` controls the ROM code.
 
 Run `tests/step-rate.sh` to check the reset commands and time a 29-cylinder
 seek for both controllers, both jumper positions and automatic selection.
-`make test` checks reads, writes and disk swaps. See the [performance report](PERFORMANCE-TEST.md#reproducing-the-measurements)
+`make test` checks reads, writes, disk swaps and cache coherence in VICE
+x64sc for Commodore DOS and all three cache variants. If
+`rom/JiffyDOS_1581.bin` exists, it repeats those tests with JiffyDOS and
+runs the JiffyDOS interrupt check. Without that file the suite finishes
+after the Commodore DOS tests.
+
+An unpatched drive can return the old disk title or, with JiffyDOS, the
+entire previous directory immediately after a swap. The test reports
+these known results as `XFAIL`. Every patched ROM must return the new
+directory byte for byte.
+
+See the [performance report](PERFORMANCE-TEST.md#reproducing-the-measurements)
 for the older emulator settings used in the published measurements.
 
 For native CBM partition checks, run
