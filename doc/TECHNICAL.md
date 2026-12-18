@@ -244,42 +244,18 @@ $CF15-CF17   09 80 95   4C 65 C8     JMP $C865
 
 3 bytes changed.
 
-**New code in free area (`$C865-$C87C`):**
+At `$C865`, save A on the stack, read the original logical sector from
+`$0C,Y` (0–39), set bit 7 and store it at `$9F,X`. Restore A so the ROM
+can still compute the physical sector ID relative to the selected side.
+Logical sector 25 thus gives page offset 25, physical sector 3 and cache
+address `$2500`.
 
-```
-; JTRANS_TS patch
-; Input:  A = sector_within_side (0-19)
-;         X = job number (from $83)
-;         Y = $99 (2-byte index, MUST be preserved!)
-; Output: $9F,X = cache offset | $80  (0-19 or 20-39, + flag)
-;         A = sector_within_side (original, for further calculations)
-;         Jump to $CF19
-
-C865: 85 39     STA $39           ; save sector_within_side in $39
-C867: A5 96     LDA $96           ; get side number (0 or 1)
-C869: F0 07     BEQ $C872         ; side 0 -> skip offset addition
-
-; Side 1: add offset $14 (20 pages) to cache position
-C86B: A5 39     LDA $39           ; load sector_within_side
-C86D: 18        CLC
-C86E: 69 14     ADC #$14          ; + 20 = offset 20-39
-C870: D0 02     BNE $C874         ; always taken (A=20..39, never zero)
-
-; Side 0: use original sector_within_side
-C872: A5 39     LDA $39           ; A = sector_within_side (0-19)
-
-; Common path: store position and restore original value
-C874: 09 80     ORA #$80          ; set "T&S converted" flag
-C876: 95 9F     STA $9F,X         ; store position in cache table
-C878: A5 39     LDA $39           ; restore original sector_within_side
-C87A: 4C 19 CF  JMP $CF19         ; return to ROM (AND #$7F -> phys sector calc)
-```
-
-24 bytes (`$C865-$C87C`).
-
-**Example -- side 0, sector 5:** `sector_within_side` = 5, `$96` = 0 -> BEQ taken -> A = 5, `$9F,X` = `$85`, cache address: `$0C` + 5 = `$11` -> `$1100` (within `$0C00-$1FFF`).
-
-**Example -- side 1, logical sector 25:** `sector_within_side` = 5, `$96` = 1 -> BEQ not taken -> A = 5 + `$14` = `$19` (25), `$9F,X` = `$99`, cache address: `$0C` + `$19` = `$25` -> `$2500` (within `$2000-$33FF`).
+Physical requests branch at `$CEE4` to `$CF2A`, bypassing `$CF15`.
+The sector-size loop produces a side-relative page count and leaves X
+at zero. The jump at `$CF47` now enters `PhysicalOffset` at `$C871`.
+Add 20 pages for nonzero `$96`, reload the job index from `$83` and store
+the offset without bit 7. Pull the sector ID saved by `$CF3A` and resume
+at `$CF4A`. Y still indexes the physical track/sector pair.
 
 ---
 
@@ -287,32 +263,11 @@ C87A: 4C 19 CF  JMP $CF19         ; return to ROM (AND #$7F -> phys sector calc)
 
 Routine `$C900` is shared by jobs READ_DV (`$80`), WRITE_DV (`$90`), TREAD_DV (`$AA`), TWRT_DV (`$AC`), TPREAD_DV (`$B2`), TPWRT_DV (`$B4`).
 
-Logical jobs (READ, WRITE, TREAD, TWRT) must go through a wrapper that forces side 0 before entering the read/write loop. Physical track jobs (TPREAD, TPWRT) enter `$C900` directly, operating on the specified side.
-
-**Wrapper in free area (`$C87D-$C886`):**
-
-```
-C87D: A9 00     LDA #$00          ; side 0
-C87F: 85 96     STA $96           ; set current side = 0
-C881: 20 C0 CF  JSR $CFC0         ; select side 0 (WD177x hardware)
-C884: 4C 00 C9  JMP $C900         ; proceed to original read routine
-```
-
-10 bytes (`$C87D-$C886`).
-
-**Changes in job address table (`$C1A5`):**
-
-```
-Address      Orig.    New      Job
-$C1A5-C1A6   00 C9    7D C8    READ_DV  ($80) routine 00
-$C1B5-C1B6   00 C9    7D C8    WRITE_DV ($90) routine 08
-$C1DB-C1DC   00 C9    7D C8    TREAD_DV ($AA) routine 1B
-$C1DD-C1DE   00 C9    7D C8    TWRT_DV  ($AC) routine 1C
-```
-
-Jobs TPREAD_DV (`$B2`, `$C1DF`) and TPWRT_DV (`$B4`, `$C1E1`) keep `00 C9` (`$C900`) -- they operate on physical parameters and a specific side.
-
-8 bytes changed (4 x 2 address bytes).
+All six vectors at `$C1A5`, `$C1B5`, `$C1DB`, `$C1DD`, `$C1DF` and
+`$C1E1` point to `Dispatch` at `$C880`. A miss always selects side 0
+via `$CFC0` and enters `$C900`. The scanner can then satisfy requests
+for either side of the cached cylinder, including mixed logical and
+physical requests.
 
 ---
 
@@ -326,55 +281,14 @@ C9D5: 85 97     STA $97           ; store as cached side
 C9D7: A5 88     LDA $88           ; track
 C9D9: 85 95     STA $95           ; store as cached track
 C9DB: 4C E2 CD  JMP $CDE2         ; end job            <-- TARGET CHANGED
-C9DE: 4C CC CD  JMP $CDCC         ; error handler      <-- TARGET CHANGED
+C9DE: 4C CC CD  JMP $CDCC         ; common error handler
 ```
 
-**Changes in ROM:**
-
-```
-Address      Orig.    New      Description
-$C9DC-C9DD   E2 CD    87 C8    Success -> read patch ($C887)
-$C9DF-C9E0   CC CD    AA C8    Error   -> error patch ($C8AA)
-```
-
-4 bytes changed (2 x 2 address bytes).
-
-**Read exit patch in free area (`$C887-$C8A9`):**
-
-```
-; Read exit patch
-; Entry: $C9D3-$C9D9 already executed ($97=side, $95=track)
-; Logic: if logical job and side 0 -> read side 1
-;        if physical job -> finish normally
-
-C887: A6 83     LDX $83           ; job number
-C889: B5 9F     LDA $9F,X         ; conversion flag in b7
-C88B: 10 1A     BPL $C8A7         ; b7=0: physical job -> finish normally
-
-; Logical job: check which side was just read
-C88D: A5 96     LDA $96           ; current side
-C88F: D0 0E     BNE $C89F         ; side 1 -> both sides read
-
-; Side 0 read. Now read side 1:
-C891: A9 20     LDA #$20
-C893: 85 8C     STA $8C           ; cache base = $20 (side 1 data from $2000)
-C895: A9 01     LDA #$01
-C897: 85 96     STA $96           ; current side = 1
-C899: 20 C0 CF  JSR $CFC0         ; select side 1 (hardware)
-C89C: 4C 00 C9  JMP $C900         ; re-enter read loop
-                                  ; (reads side 1 into $2000-$33FF)
-
-; Both sides read (return after reading side 1):
-C89F: A9 0C     LDA #$0C
-C8A1: 85 8C     STA $8C           ; restore cache base ($0C00)
-C8A3: A9 FF     LDA #$FF
-C8A5: 85 97     STA $97           ; $97 = $FF: "both sides cached"
-
-; Finish job normally (also for physical jobs):
-C8A7: 4C E2 CD  JMP $CDE2         ; original return (check next jobs)
-```
-
-35 bytes (`$C887-$C8A9`).
+The new target at `$C9DC` is `ReadExit` (`$C88A`). After side 0 it
+sets `$8C=$20`, selects side 1 and jumps directly to `$C900`. After
+side 1, `ReadBothDone` (`$C89C`) restores `$8C=$0C`, marks `$97=$FF`
+and resumes the scanner at `$CDE2`. Both reads finish before a cache
+hit is possible.
 
 **Key trick**: temporarily changing `$8C` from `$0C` to `$20`. Routine `$C900` uses `$8C` as the cache base (through `$CFB7` and `$CB8D`). After the change: `$CFB7` sets the cache pointer to `$2000` instead of `$0C00`, `$CB8D` computes sector addresses from `$2000` upward, and the wrap-around at `$C9AE` returns to `$2000`. After reading side 1, `$8C` is always restored to `$0C`.
 
@@ -384,29 +298,23 @@ error exits must both restore `$8C` before the next job uses the cache.
 
 ---
 
-### 5.6. Error handler -- restore `$8C` (`$C8AA-$C8B2`)
+### 5.6. Controller completion and errors
 
-If an error occurs during side 1 read/write, `$8C` may be `$20` instead of `$0C`. The error patch restores it before entering the standard error handler.
-
-```
-C8AA: 48        PHA               ; save error code
-C8AB: A9 0C     LDA #$0C
-C8AD: 85 8C     STA $8C           ; restore cache base
-C8AF: 68        PLA               ; restore error code
-C8B0: 4C CC CD  JMP $CDCC         ; original error handler
-```
-
-9 bytes (`$C8AA-$C8B2`). Safe even when `$8C` is already `$0C` (idempotent write).
+The jump at `$CDCC` goes to `FinishJob` (`$C8A7`). It restores
+`$8C=$0C`, performs the original job status store with A unchanged,
+then resumes at `$CDD1`. This covers early header failures through
+`$CFB4` and `$CB88` as well as read, write and verify errors. The ROM
+clears the dirty flag and invalidates `$95` on error.
 
 ---
 
-### 5.7. `$C6D2` -- Write exit: write second side (`$C8B3-$C8D2`)
+### 5.7. `$C6D5` -- Write exit: write second side (`$C8B3-$C8D2`)
 
 After writing one side of the cache to disk, routine `$C600` ends:
 
 ```
 C6CF: F0 03     BEQ $C6D4         ; no error -> verify
-C6D1: 4C CC CD  JMP $CDCC         ; error -> end       <-- TARGET CHANGED
+C6D1: 4C CC CD  JMP $CDCC         ; error -> end
 C6D4: 4C E1 C9  JMP $C9E1         ; verify             <-- TARGET CHANGED
 ```
 
@@ -414,11 +322,10 @@ C6D4: 4C E1 C9  JMP $C9E1         ; verify             <-- TARGET CHANGED
 
 ```
 Address      Orig.    New      Description
-$C6D2-C6D3   CC CD    AA C8    Write error -> error patch ($C8AA)
 $C6D5-C6D6   E1 C9    B3 C8    Write ok -> write patch ($C8B3)
 ```
 
-4 bytes changed.
+2 bytes changed.
 
 **Write exit patch in free area (`$C8B3-$C8D2`):**
 
@@ -488,7 +395,7 @@ C8DA: 4C 00 C6  JMP $C600         ; write cache (starting from side 0)
 
 ---
 
-### 5.9. `$C9E1`/`$CA00` -- Verify both sides (`$C8DD-$C8FE`) + `$CAE1` patch
+### 5.9. `$C9E1`/`$CA00` -- Verify both sides (`$C8DD-$C8FE`)
 
 After writing both sides to disk (section 5.7), routine WRTVER_DV (`$C9E1`) verifies one side by calling `$CA00`. Originally only side 0 is checked. The patch adds verification of side 1.
 
@@ -520,18 +427,7 @@ C8FC: 4C EB C9  JMP $C9EB        ; ASL $87 + JMP $CDE2
 
 34 bytes (`$C8DD-$C8FE`). 1 byte free at `$C8FF`.
 
-**`$CAE1` patch -- verify error handler with `$8C` restoration:**
-
-Routine `$CA00` has two error paths, both ending at `$CAE1: JMP $CDCC`. If an error occurs during side 1 verification (`$8C=$20`), `$8C` must be restored. We redirect `$CAE1` through ErrorExit (`$C8AA`).
-
-```
-Address      Orig.    New      Description
-$CAE1-CAE3   CC CD    AA C8    JMP ErrorExit (instead of JMP $CDCC)
-```
-
-ErrorExit: `PHA`, `LDA #$0C`, `STA $8C`, `PLA`, `JMP $CDCC` -- restores `$8C` and preserves the error code in A.
-
-Safe for all callers of `$CA00`: FORMAT_DV (`$C3CB`) and FORMATDK_DV (`$CB4F`) both have `$8C=$0C`, making the restore a no-op.
+Verify errors at `$CAE1` reach the common handler described in section 5.6.
 
 ---
 
@@ -605,6 +501,7 @@ ABBD: 60        RTS               ; exit -- skip verification
 
 ```
 Address      Orig.    New      Description
+$84AE-84B0   A5 2D D0          4C 00 DD          Media check before auto-init
 $ABBC-ABBD   CC 00    28 60    PLP; RTS (skip checksum verification)
 ```
 
@@ -679,16 +576,12 @@ had I set in the original JiffyDOS image.
 
 ```
 Addr.  Hex                                       Description
-C865:  85 39 A5 96 F0 07 A5 39 18 69 14 D0 02    JTRANS_TS patch
-C872:  A5 39 09 80 95 9F A5 39 4C 19 CF           (24 bytes)
-
-C87D:  A9 00 85 96 20 C0 CF 4C 00 C9              Wrapper (10 bytes)
-
-C887:  A6 83 B5 9F 10 1A A5 96 D0 0E A9 20       Read exit patch
-C893:  85 8C A9 01 85 96 20 C0 CF 4C 00 C9        (35 bytes)
-C89F:  A9 0C 85 8C A9 FF 85 97 4C E2 CD
-
-C8AA:  48 A9 0C 85 8C 68 4C CC CD                 Error patch (9 bytes)
+C865:  48 B9 0C 00 09 80 95 9F 68 4C 19 CF        JtransTs
+C871:  A6 96 F0 03 18 69 14 A6 83 95 9F 68 4C 4A CF PhysicalOffset
+C880:  A9 00 85 96 20 C0 CF 4C 00 C9              Dispatch
+C88A:  A5 96 D0 0E A9 20 85 8C A9 01 85 96 20 C0 CF 4C 00 C9 ReadExit
+C89C:  A9 0C 85 8C A9 FF 85 97 4C E2 CD           ReadBothDone
+C8A7:  A0 0C 84 8C A4 83 99 02 00 4C D1 CD        FinishJob
 
 C8B3:  A5 96 D0 0E A9 20 85 8C A9 01 85 96       Write exit patch
 C8BF:  20 C0 CF 4C 00 C6 A9 0C 85 8C A9 00       (32 bytes)
@@ -711,38 +604,44 @@ enabled. Only the JiffyDOS image needs the three revision 2 changes.
 
 ```
 Address      Original          Patched           Purpose
+$84AE-84B0   A5 2D D0          4C 00 DD          Media check before auto-init
 $ABBC-ABBD   CC 00             28 60             Skip ROM CRC
 $AF8C        3A                00                Ignore additive checksum (JiffyDOS)
+$BC9D-BCA1   AD 04 02 38 E5    A5 9F 4C AC BC    Burst write page
+$C0FD-C0FE   51 CF             2D DD             Check media before lookup
 $C129-C12B   A5 97 20          4C D3 C8          Jump to write preparation
 $C160-C162   6C 48 00          4C AF C5          Redirect dispatch (JiffyDOS)
-$C1A5-C1A6   00 C9             7D C8             READ_DV
-$C1B5-C1B6   00 C9             7D C8             WRITE_DV
-$C1DB-C1DE   00 C9 00 C9       7D C8 7D C8       TREAD_DV and TWRT_DV
+$C1A5-C1A6   00 C9             80 C8             READ_DV
+$C1B5-C1B6   00 C9             80 C8             WRITE_DV
+$C1DB-C1DE   00 C9 00 C9       80 C8 80 C8       TREAD_DV and TWRT_DV
+$C1DF-C1E2   00 C9 00 C9       80 C8 80 C8       TPREAD_DV and TPWRT_DV
 $C377-C37B   EE DA 01 EE DB    A0 05 B9 D9 01    WD1772 loop
 $C37C-C380   01 EE DC 01 EE    09 03 99 D9 01    Set step-rate bits
 $C381-C385   DD 01 EE DE 01    88 D0 F5 F0 05    Loop and branch to success
 $C571-C572   85 97             EA EA             Preserve side marker
 $C59E-C59F   85 97             EA EA             Preserve side marker
 $C5AF-C5B2   FF FF FF FF       78 6C 48 00       Mask IRQs and dispatch (JiffyDOS)
-$C6D2-C6D3   CC CD             AA C8             Write error
 $C6D5-C6D6   E1 C9             B3 C8             Write success
 $C72E-C732   EA EA EA EA EA    A5 88 20 E3 CF    SP_WRITE precompensation
-$C9DC-C9DD   E2 CD             87 C8             Read success
-$C9DF-C9E0   CC CD             AA C8             Read error
-$CAE2-CAE3   CC CD             AA C8             Verify error
+$C9DC-C9DD   E2 CD             8A C8             Read success
 $CB93        20                34                Cache boundary
-$CF15-CF17   09 80 95          4C 65 C8          JTRANS_TS
+$CD8A-CD8C   AD DD 01          20 15 DD          Media check before step
+$CDCC-CDCE   A4 83 99          4C A7 C8          Common completion
+$CE40-CE43   85 87 A9 80       20 28 DD EA       Invalidate on disk change
+$CF15-CF17   09 80 95          4C 65 C8          Logical offset
+$CF47-CF49   95 9F 68          4C 71 C8          Physical offset
 $CF5A-CF5C   A5 96 C5          4C 64 CF          Skip side comparison
 $CFE5        94                8E                Subtract first track ID
 $CFE8        90                B0                Enable from cylinder 43
 $CFFA        B0                90                Skip enable below cylinder 43
 ```
 
-Outside `$C865–$C8FE`, 57 bytes differ in Commodore DOS and 65 in JiffyDOS.
-The 154-byte code block changes 153 bytes because one byte already equals
-`$FF`. The totals are 210 and 218 differing bytes respectively.
+The media checks occupy `$DD00–$DD38` in cylinder mode. A disk change
+can precede the periodic poll at `$CE39`. Check the line before auto-init,
+before a step can acknowledge it and before serving a cache hit. The
+combined build also clears the directory tags.
 
-## 8. Routines that do NOT require changes
+## 8. Format and burst commands
 
 ### FORMAT_DV (`$C3BB`)
 
@@ -750,12 +649,112 @@ Formats one side. Optimization (formatting both sides in one job) is possible bu
 
 ### Burst Read/Write (`$BB11`, `$BC01`)
 
-Burst commands use the same cache mechanisms as standard commands (JTRANS_TS, `$CF51`, `$C900`/`$C600`). The JTRANS_TS (section 5.3) and `$CF51` (section 5.2) patches already handle the extended cache, so burst procedures should work correctly without additional changes.
+The physical read path issues job `$B2`. At `$BB46` it takes job 0's
+offset from `$9F` and adds `$8C`. Previously a physical miss filled just
+one side at `$0C00`, yet `$CF5A` accepted any side on the same cylinder.
+At the first side change the monitor showed `$95–$97 = 00 10 00`,
+`$8C = 0C` and `$9F = 00`. The transfer at `$BB50` pointed back to
+`$0C00`. With both sides loaded, the same request gives `00 10 FF`,
+`$9F = 14` and source `$2000`. The last preceding sector starts at
+`$1E00`. A hit needs no physical head switch.
 
-### Burst Dump Cache (`$BF02`)
+Physical write issues job `$B4`. Its independent side-relative calculation
+at `$BC9D` would overwrite side 0. It now reuses the translated offset in
+`$9F` before adding the base at `$BCAC`. On PCW720 each 5 KiB slot
+holds nine 512-byte sectors with 512 bytes unused at the end.
 
-This procedure sends cache contents over the FSM bus. The client expects 5120 bytes (original cache size), so changing to 10240 would break the protocol. Left unchanged.
+### Reproducing the CP/M failure
 
+At drive revision `51ee365`, both cylinder builds returned the correct
+file length but wrong bytes even on the first read. The 12 KiB file
+starts at disk offset 4096. File offsets 1024–6143 and 11264–12287
+map to side 1 on Commodore and GP images. On JOYCE PCW720, offsets
+4096–8703 in `UTILS.TXT` were wrong. The first bad byte is at disk
+offset `4608 + 25 × 2048 + 4096 = 13 × 4608`, also a head boundary.
+Stock and directory passed on the same images.
+
+For the full burst transfer use VICE x128 3.10 with true drive emulation.
+CP/M boots from a 1571 on unit 8 and reads the 1581 on unit 9. Set
+`CPM` to an absolute path to a `c128-cpm` checkout at `a1e5071` and
+`U35` to the built `c128-z80-rom-optimized` project. Run this Bash
+snippet from the `1581-RAMBOard-FirstBank` directory.
+
+```bash
+(
+    set -eu
+    for mode in directory cylinder combined; do make CACHE="$mode"; done
+    export RAMEXP="$(dirname "$PWD")"
+    cd "$CPM"
+    make all build/expanded-d700.d81
+    export X128="$CPM/tests/drive_rom.py" DRIVE_MODEL=1581
+    unset VICE_X128
+    for rom in "$U35/assets/roms/kernal.318020-05.bin" \
+               "$U35/build/public/C128-U35-318020-05-Z80-optimized-16K.bin"; do
+        export TEST_ROM="$rom"
+        for variant in stock directory cylinder combined; do
+            export DRIVE_ROM="$variant"
+            for format in 1581 gp; do
+                python3 -B tests/zpm3_swap.py "$format" normal build/swap --payload
+            done
+        done
+    done
+)
+```
+
+Keep `--payload` to compare every byte. A mismatch reports the affected
+512-byte chunks and raises `ValueError`. Replace `normal` with `poll` to
+exercise M-R polling. The CP/M checkout records the original ROM hashes
+in `docs/benchmarks/zpm3-drive-rom.json`.
+
+For the boot check, mount a copy of `build/expanded-d700.d81` on unit 8
+as a 1581 with a PAL C128, 256 KiB and 80 columns. Inspect bank 0 on
+first execution at `$EE00`. The broken builds reached the breakpoint
+with `1A 1A 1A` in place of `C3 00 C2`. The entry points below apply
+to this image.
+
+For PCW720, follow `docs/zpm3-buffers.md` and `docs/zpm3-drive-rom.md`
+in the CP/M checkout to prepare the JOYCE image and pico-1581 peer.
+Set `TEST_ROM` to the selected U35, `PCW_ROM` to the absolute drive ROM
+path and `PCW_PEER` to `$CPM/build/drive/peer.so`. Unset both PCW
+variables for stock. Run `python3 -B tests/zpm3_pcw.py build/pico "$IMAGE" expanded --poll`
+from that checkout with `IMAGE` pointing to the disk image.
+
+### Verification in VICE (2026-12-18)
+
+- `tests/read-bench.sh` runs `tests/burst-cache.py` on disposable D81s.
+  The x64sc monitor issues controller jobs directly. The x128 tests
+  above cover the host-to-drive burst protocol.
+  The controller test compares both RAM buffers and selected bytes against the image,
+  switches between physical and DOS reads and checks a one-byte write
+  using job `$B4` and `$BC99` against the entire disk image. It also injects
+  a bad second-side track ID to check status, invalidation and base restoration.
+- In a separate x64sc test, directory mode passed 24 LOADs on WD1770
+  and WD1772. Two D81s shared the title, ID, entire track 40 and file
+  layout. Only the data bytes differed. Both the 240-byte and 16 KiB
+  files matched on A → A → B → B → A → A without reset or INITIALIZE.
+- The native partition test (`tests/partitions.py` with cylinder added
+  locally) passed 41 DOS status and 17 payload/listing checks per ROM,
+  including reset and re-entry. Combined completed on a fresh image
+  with the host timeout raised from 240 to 600 seconds after a timeout
+  during the final read. The emulated cycle limit stayed unchanged.
+- C128 CP/M fixture `a1e5071`, VICE x128, stock and optimized U35,
+  stock, directory, cylinder and combined drive ROMs. Both Commodore and
+  GP passed `tests/zpm3_swap.py <format> normal <work> --payload` on all
+  four 12 KiB reads (cold, repeated, swapped, reset). D700 boot executed
+  `JP $C200` at `$EE00` and `JP $F028` at `$EE09`. The linked pico-1581
+  PCW720 test copied all 12,160 bytes through PIP with polling enabled.
+- Both cylinder builds also passed the CP/M payload checks with M-R
+  polling on both U35s. The two-drive D700 session ran Turbo Pascal,
+  BASIC, WordStar, QTERM and PIP twice and checked their output files
+  and serial output on both U35s.
+- On disposable D81s with original U35, BDOS 21 overwrote 96 records
+  spanning both heads. After BDOS 48 and explicit drive job `$A2` to
+  flush the last dirty cylinder, the raw payload and a cold stock read
+  matched all 12 KiB on stock, cylinder and combined. All bytes outside
+  the file were unchanged. Detaching before
+  the drive flush lost the last buffered data even on stock.
+- These checks cover Commodore DOS 318045-02 in emulation. PCW was
+  read-only. Hardware and JiffyDOS were outside this test.
 
 ## 9. Execution flow -- reading a logical sector (with verify)
 
@@ -766,7 +765,7 @@ Job READ_DV ($80) with logical sector e.g. 25 (side 1)
 JTRANS_TS ($CEDC)
   - phys track = log_track - 1
   - sector 25: side 1, sector_within_side = 5
-  - PATCH C865: cache offset = 5 + 20 = 25 ($19)
+  - PATCH C865: cache offset = logical sector 25 ($19)
   - $9F,X = $19 | $80 = $99
   - $96 = 1 (side 1)
   - phys sector = 5/2 + 1 = 3
@@ -779,7 +778,7 @@ CF51: cache hit?
 Controller: flush old cache, seek, ...
   |
   v
-Dispatch -> WRAPPER ($C87D)
+Dispatch -> WRAPPER ($C880)
   - force side 0: $96 = 0, CFC0(side 0)
   - JMP $C900
   |
@@ -787,8 +786,7 @@ Dispatch -> WRAPPER ($C87D)
 C900: read 10 sectors of side 0 into $0C00-$1FFF
   |
   v
-C9DB -> PATCH READ ($C887)
-  - $9F,X b7=1 (logical job)
+C9DB -> PATCH READ ($C88A)
   - $96 = 0 (side 0)
   - set $8C = $20, $96 = 1, CFC0(side 1)
   - JMP $C900
@@ -797,8 +795,7 @@ C9DB -> PATCH READ ($C887)
 C900: read 10 sectors of side 1 into $2000-$33FF
   |
   v
-C9DB -> PATCH READ ($C887)
-  - $9F,X b7=1 (logical job)
+C9DB -> PATCH READ ($C88A)
   - $96 = 1 (side 1)
   - restore $8C = $0C
   - $97 = $FF (both sides cached)

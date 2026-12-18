@@ -11,6 +11,7 @@ python3 -c 'import sys;open(sys.argv[1],"wb").write(bytes([0,64])+bytes(range(25
 vice/vice/src/c1541 -format bench,81 d81 "$d/test.d81" -write "$d/payload" payload
 vice/vice/src/c1541 -format other,81 d81 "$d/other.d81" -write "$d/payload" alternate
 tail -c +3 "$d/payload" > "$d/expected"
+make CACHE=cylinder OUT="$d/cylinder" all >/dev/null
 make CACHE=combined OUT="$d/combined" all >/dev/null
 # Force name lookup past both the 11-slot boundary and the head switch.
 printf '\000\100\252' > "$d/tiny"
@@ -18,10 +19,10 @@ printf '\000\100\125' > "$d/last"
 files=()
 for i in $(seq 0 158); do files+=(-write "$d/tiny" "f$i"); done
 vice/vice/src/c1541 -format many,81 d81 "$d/many.d81" "${files[@]}" -write "$d/last" f159 > "$d/fixture.log"
-for variant in stock patch combined; do
+for variant in stock patch cylinder combined; do
     rom=rom/1581-rom.318045-02.bin
     if [ "$variant" = patch ]; then rom="$d/directory/1581-318045-02-patched.bin"; fi
-    if [ "$variant" = combined ]; then rom="$d/combined/1581-318045-02-patched.bin"; fi
+    if [ "$variant" = combined ] || [ "$variant" = cylinder ]; then rom="$d/$variant/1581-318045-02-patched.bin"; fi
     cp "$d/many.d81" "$d/$variant-many.d81"
     cp "$d/test.d81" "$d/$variant.d81"
     cp "$d/other.d81" "$d/$variant-other.d81"
@@ -124,7 +125,7 @@ MON
     cmp "$d/$variant.before-save" "$d/$variant.saved-data"
     cmp "$d/$variant.dir" "$d/$variant.scratched"
     # With a 6 ms step, stock DOS can retain just the old title. Check
-    # every byte against the known fixture, including the new title on both patches.
+    # every byte against the known fixture, including the new title on all patches.
     if [ "$variant" = stock ]; then
         LC_ALL=C sed 's/"PAYLOAD"  /"ALTERNATE"/' "$d/stock.dir" > "$d/stale-title"
         LC_ALL=C sed 's/"BENCH /"OTHER /' "$d/stale-title" > "$d/expected-swap"
@@ -145,10 +146,8 @@ MON
     echo "$variant cycles (directory, 16 KiB file, directory after file, repeated LOAD of file 160, large directory after SAVE and after SCRATCH)"
     grep -a '^Stopwatch:' "$d/$variant.mon"
 done
-cmp "$d/stock.dir" "$d/patch.dir"
-cmp "$d/stock.dir" "$d/combined.dir"
-for variant in patch combined; do
-    for listing in partition root many-saved many-scratched; do
+for variant in patch cylinder combined; do
+    for listing in dir partition root many-saved many-scratched; do
         cmp "$d/stock.$listing" "$d/$variant.$listing"
     done
 done
@@ -187,3 +186,5 @@ MON
     commands=$(sed -nE 's/^\.8:(c736|cdd1|c3e9) .* A:([0-9A-F]{2}) .*/\2/p' "$d/precomp.mon" | paste -sd ' ')
     test "$commands" = "A8 00 AA 00 FA"
 fi
+
+python3 tests/burst-cache.py "$d" "${controller[@]}"

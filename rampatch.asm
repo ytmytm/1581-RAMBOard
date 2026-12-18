@@ -22,11 +22,12 @@
 #if !STOCK_PRECOMP
 .eval patchSegments += ",Precomp"
 #endif
+.eval patchSegments += ",Directory,Lookup,Media,AutoInit,MediaStep"
 #if !CYLINDER_ONLY
-.eval patchSegments += ",Directory,Scan,Lookup,Fill,Media,AutoInit,MediaStep"
+.eval patchSegments += ",Scan,Fill"
 #endif
 #if FULL_CYLINDER
-.eval patchSegments += ",PatchCB92,PatchCF5A,PatchCF15,PatchDispatch,PatchC9exit,PatchC6exit,PatchC129,PatchC571,PatchC59E,PatchCAE1,MainPatch"
+.eval patchSegments += ",PatchCB92,PatchCF5A,PatchCF15,PatchDispatch,PatchC9exit,PatchC6exit,PatchC129,PatchC571,PatchC59E,PatchFinish,PatchPhysical,PatchBurst,MainPatch"
 #endif
 
 #if ROM1581_318045_02
@@ -60,20 +61,25 @@
 		// Entry: A = sector_within_side (0-19), X = job number, Y = $99
 		// Exit: $9F,X = cache offset | $80, A = sector_within_side, JMP $CF19
 JtransTs:
-		sta $39
-		lda $96
-		beq !side0+
-		lda $39
-		clc
-		adc #$14
-		bne !store+
-!side0:
-		lda $39
-!store:
+		pha
+		lda $0C,y             // original logical sector already spans both sides
 		ora #$80
 		sta $9F,x
-		lda $39
+		pla
 		jmp $CF19
+
+		// Physical jobs have a side-relative page offset, no conversion flag.
+		// $96 is $00 or $10 for burst. Each side has a fixed 5 KiB slot.
+PhysicalOffset:
+		ldx $96
+		beq !store+
+		clc
+		adc #$14
+!store:
+		ldx $83               // sector-size loop left X=0
+		sta $9F,x
+		pla                   // physical sector saved at $CF3A
+		jmp $CF4A
 
 		// --- Dispatch: force side 0 before C900 ---
 Dispatch:
@@ -85,9 +91,6 @@ Dispatch:
 		// --- ReadExit: after successful read of one side ---
 		// C9D3-C9D9 already executed ($97=side, $95=track)
 ReadExit:
-		ldx $83
-		lda $9F,x
-		bpl ReadDone
 		lda $96
 		bne ReadBothDone
 		lda #$20
@@ -101,16 +104,15 @@ ReadBothDone:
 		sta $8C
 		lda #$FF
 		sta $97
-ReadDone:
 		jmp $CDE2
 
-		// --- ErrorExit: restore $8C before error handling ---
-ErrorExit:
-		pha
-		lda #$0C
-		sta $8C
-		pla
-		jmp $CDCC
+		// Restore the base even on early header errors ($CFB4, $CB88).
+FinishJob:
+		ldy #$0C
+		sty $8C
+		ldy $83
+		sta $0002,y
+		jmp $CDD1
 
 		// --- WriteExit: after successful write of one side ---
 WriteExit:
@@ -175,7 +177,7 @@ VerifyBoth:
 		.pc = $CF15 "JTRANS_TS redirect"
 		jmp JtransTs
 
-// 4. Dispatch table -- redirect READ/WRITE/TREAD/TWRT to wrapper
+// 4. All jobs sharing the cylinder cache must fill both sides.
 .segment PatchDispatch []
 		.pc = $C1A5 "READ_DV -> wrapper"
 		.word Dispatch
@@ -185,18 +187,18 @@ VerifyBoth:
 		.word Dispatch
 		.pc = $C1DD "TWRT_DV -> wrapper"
 		.word Dispatch
+		.pc = $C1DF "TPREAD_DV -> wrapper"
+		.word Dispatch
+		.pc = $C1E1 "TPWRT_DV -> wrapper"
+		.word Dispatch
 
-// 5. C9DC/C9DF -- read exit: redirect success and error
+// 5. C9DC -- read exit
 .segment PatchC9exit []
 		.pc = $C9DC "Read ok -> ReadExit"
 		.word ReadExit
-		.pc = $C9DF "Read err -> ErrorExit"
-		.word ErrorExit
 
-// 6. C6D2/C6D5 -- write exit: redirect error and success
+// 6. C6D5 -- write exit
 .segment PatchC6exit []
-		.pc = $C6D2 "Write err -> ErrorExit"
-		.word ErrorExit
 		.pc = $C6D5 "Write ok -> WriteExit"
 		.word WriteExit
 
@@ -219,10 +221,17 @@ VerifyBoth:
 		nop
 		nop
 
-// 9b. CAE1 -- verify error: route through ErrorExit to restore $8C
-.segment PatchCAE1 []
-		.pc = $CAE1 "Verify error -> ErrorExit"
-		jmp ErrorExit
+// Common controller completion, including read, write and verify errors.
+.segment PatchFinish [start=$CDCC]
+		jmp FinishJob
+
+.segment PatchPhysical [start=$CF47]
+		jmp PhysicalOffset
+
+// TPWRT_DV uses job 0. Reuse its translated page just like READ at $BB46.
+.segment PatchBurst [start=$BC9D]
+		lda $9F
+		jmp $BCAC
 
 #endif
 
@@ -293,10 +302,11 @@ VerifyBoth:
 
 .segment Scan [start=$c0de]
     jmp scanJob
-.segment Lookup [start=$c0fc]
-    jsr directoryRead
 .segment Fill [start=$cf84]
     jsr copyRead
+#endif
+.segment Lookup [start=$c0fc]
+    jsr cacheRead
 .segment Media [start=$ce40]
     jsr mediaChanged
     nop
@@ -338,6 +348,7 @@ discardDisk:
     sta $25
     rts
 
+#if !CYLINDER_ONLY
 // A logical WRITE changes one 256-byte sector. Special controller jobs
 // can affect a whole track or the medium, so drop every tag for those.
 scanJob:
@@ -381,12 +392,16 @@ invalidate:
     pla
     tay
     rts
+#endif
 mediaChanged:
     sta $87              // original media-change path, A=0
+#if !CYLINDER_ONLY
     jsr invalidate
+#endif
     lda #$80
     rts
 
+#if !CYLINDER_ONLY
 // Return carry set and X=sector only for a logical READ on the active
 // directory track. $99 indexes the original logical T/S pair.
 candidate:
@@ -411,12 +426,14 @@ miss:
     clc
     rts
 
-directoryRead:
+#endif
+cacheRead:
     bit $4000
     bmi !present+
     jsr discardDisk
     rts                  // controller miss; let the ROM handle the medium
 !present:
+#if !CYLINDER_ONLY
     jsr candidate
     bcc normal
     lda Tags,x
@@ -437,8 +454,10 @@ directoryRead:
     jsr $d558
     jmp $c399
 normal:
+#endif
     jmp $cf51
 
+#if !CYLINDER_ONLY
 // Stock controller accepted this read and prepared its copy pointers.
 // Preserve its buffer destination and let DOS finish the job normally.
 copyRead:
