@@ -64,3 +64,27 @@ command:
     lda #15
     jsr $ffc3
     jmp $c003
+
+#if FAT12_TEST
+.pc = $c180
+// Read four raw bytes through a sequential channel, including the PRG header.
+    lda #2
+    ldx #8
+    ldy #2
+    jsr $ffba
+    lda nameLen
+    ldx #<name
+    ldy #>name
+    jsr $ffbd
+    jsr $ffc0
+    ldx #2
+    jsr $ffc6
+    .for (var i=0; i<4; i++) {
+        jsr $ffcf
+        sta $4000+i
+    }
+    jsr $ffcc
+    lda #2
+    jsr $ffc3
+    jmp $c003
+#endif

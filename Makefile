@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := all
-.PHONY: help all jiffy run run-jiffy x64 vice-build vice-setup test clean distclean
+.PHONY: help all jiffy run run-jiffy x64 vice-build vice-setup test test-fat12 clean distclean
 
 include config.mk
 ifneq ($(filter-out 0 1,$(PATCHES) $(FAT12) $(RAMBOARD)),)
@@ -105,6 +105,13 @@ run-jiffy: $(PATCHED_JIFFY) ## Start VICE with the patched JiffyDOS ROM and DISK
 run run-jiffy: vice-setup
 	@test -f "$(DISK)" || { echo 'Set DISK to an existing disk image.' >&2; exit 1; }
 	$(X64) -directory "$(VICE_DATA)" $(DRIVE_FLAGS) -dos1581 "$(abspath $(RUN_ROM))" -sounddev dummy -8 "$(DISK)"
+
+test-fat12: vice-setup ## Test both FAT12 RAM variants on disposable images.
+	git -C vice apply --reverse --check "$(abspath vice-1581-pc720.patch)"
+	python3 tests/fat12.py
+ifneq ($(wildcard $(JIFFY)),)
+	python3 tests/fat12.py jiffy
+endif
 
 test: vice-setup ## Run VICE regression tests, including JiffyDOS when available.
 	tests/read-bench.sh
