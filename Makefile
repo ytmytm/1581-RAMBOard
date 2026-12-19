@@ -1,15 +1,19 @@
 .DEFAULT_GOAL := all
 .PHONY: help all jiffy run run-jiffy x64 vice-build vice-setup test clean distclean
 
-CACHE ?= directory
-WD1772_FAST ?= 1
-PRECOMP_FIX ?= 1
+include config.mk
+ifneq ($(filter-out 0 1,$(PATCHES) $(RAMBOARD)),)
+$(error PATCHES and RAMBOARD must be 0 or 1)
+endif
 KICKASS_JAR ?= tools/KickAss.jar
 DISK ?= tests/fixtures/test.d81
 WD177X ?= 1770
 J1 ?= -1
 
-ifeq ($(CACHE),directory)
+ifeq ($(RAMBOARD),0)
+OUT := build/stock-ram
+CACHE_FLAGS := -define NO_RAMBOARD
+else ifeq ($(CACHE),directory)
 OUT := build/directory
 else ifeq ($(CACHE),cylinder)
 OUT := build/cylinder
@@ -35,21 +39,26 @@ else ifneq ($(PRECOMP_FIX),1)
 $(error PRECOMP_FIX must be 0 or 1)
 endif
 
+ifeq ($(PATCHES),0)
+OUT := build/unmodified
+CACHE_FLAGS := -define UNMODIFIED
+endif
+
 STOCK := rom/1581-rom.318045-02.bin
 JIFFY := rom/JiffyDOS_1581.bin
 PATCHED := $(OUT)/1581-318045-02-patched.bin
 PATCHED_JIFFY := $(OUT)/JiffyDOS_1581-patched.bin
-SOURCES := Makefile rampatch.asm $(KICKASS_JAR)
+SOURCES := Makefile config.mk rampatch.asm $(KICKASS_JAR)
 
 VICE_SRC := vice/vice
 X64 := $(VICE_SRC)/src/x64sc
 VICE_DATA := $(abspath $(VICE_SRC)/data)
-DRIVE_FLAGS := -drive8type 1581 -drive8truedrive -drive8ram2000 -drive8wd177x $(WD177X) -drive8j1 $(J1)
+DRIVE_FLAGS := -drive8type 1581 -drive8truedrive $(if $(filter 0,$(RAMBOARD)),+,-)drive8ram2000 -drive8wd177x $(WD177X) -drive8j1 $(J1)
 
 help: ## Show targets, build options and examples.
 	@printf '1581 RAMBOard — build and test the drive ROM\n\nTargets:\n'
 	@awk -F ':.*## ' '/^[a-z][a-z0-9-]*:.*## / {printf "  %-13s %s\n", $$1, $$2}' $(firstword $(MAKEFILE_LIST))
-	@printf '\nOptions:\n  CACHE         directory (default), cylinder or combined\n  WD1772_FAST   1 (default) for 3 ms with J1 open, 0 for original rates\n  PRECOMP_FIX   1 (default) for precompensation from cylinder 43, 0 for original behavior\n  WD177X        VICE 1581 controller: 1770 (default) or 1772\n  J1            VICE 1581 jumper: -1 auto (default), 0 open, 1 closed\n  DISK          D81 image for run targets (default: tests/fixtures/test.d81)\n  KICKASS_JAR   KickAssembler JAR for ROM builds (default: tools/KickAss.jar)\n\nExamples:\n  make\n  make jiffy CACHE=combined\n  make run CACHE=cylinder DISK=mydisk.d81\n'
+	@printf '\nOptions:\n  PATCHES       0 copies the unmodified ROM, 1 enables patches (default)\n  RAMBOARD      0 for 8 KiB, 1 for 16 KiB (default)\n  CACHE         directory (default), cylinder or combined\n  WD1772_FAST   1 (default) for 3 ms with J1 open, 0 for original rates\n  PRECOMP_FIX   1 (default) for precompensation from cylinder 43, 0 for original behavior\n  WD177X        VICE 1581 controller: 1770 (default) or 1772\n  J1            VICE 1581 jumper: -1 auto (default), 0 open, 1 closed\n  DISK          D81 image for run targets (default: tests/fixtures/test.d81)\n  KICKASS_JAR   KickAssembler JAR for ROM builds (default: tools/KickAss.jar)\n\nExamples:\n  make\n  make RAMBOARD=0\n  make jiffy CACHE=combined\n  make run CACHE=cylinder DISK=mydisk.d81\n'
 
 all: $(PATCHED) ## Build the Commodore DOS ROM (default target).
 jiffy: $(PATCHED_JIFFY) ## Build from your own rom/JiffyDOS_1581.bin.
@@ -90,7 +99,7 @@ run-jiffy: RUN_ROM := $(PATCHED_JIFFY)
 run: $(PATCHED) ## Start VICE with the patched Commodore ROM and DISK.
 run-jiffy: $(PATCHED_JIFFY) ## Start VICE with the patched JiffyDOS ROM and DISK.
 run run-jiffy: vice-setup
-	@test -f "$(DISK)" || { echo 'Set DISK to an existing D81 image.' >&2; exit 1; }
+	@test -f "$(DISK)" || { echo 'Set DISK to an existing disk image.' >&2; exit 1; }
 	$(X64) -directory "$(VICE_DATA)" $(DRIVE_FLAGS) -dos1581 "$(abspath $(RUN_ROM))" -sounddev dummy -8 "$(DISK)"
 
 test: vice-setup ## Run VICE regression tests, including JiffyDOS when available.

@@ -12,7 +12,12 @@
 #define ROM1581_318045_02
 #endif
 
-.var patchSegments = "Base,PatchABBC,PatchAF8B"
+#if !NO_RAMBOARD && !UNMODIFIED
+#define RAMBOARD
+#endif
+.var patchSegments = "Base"
+#if !UNMODIFIED
+.eval patchSegments += ",PatchABBC,PatchAF8B"
 #if ROM1581_JIFFYDOS
 .eval patchSegments += ",JiffyJobIRQ"
 #endif
@@ -22,12 +27,15 @@
 #if !STOCK_PRECOMP
 .eval patchSegments += ",Precomp"
 #endif
+#if RAMBOARD
 .eval patchSegments += ",Directory,Lookup,Media,AutoInit,MediaStep"
-#if !CYLINDER_ONLY
+#if RAMBOARD && !CYLINDER_ONLY
 .eval patchSegments += ",Scan,Fill"
 #endif
 #if FULL_CYLINDER
 .eval patchSegments += ",PatchCB92,PatchCF5A,PatchCF15,PatchDispatch,PatchC9exit,PatchC6exit,PatchC129,PatchC571,PatchC59E,PatchFinish,PatchPhysical,PatchBurst,MainPatch"
+#endif
+#endif
 #endif
 
 #if ROM1581_318045_02
@@ -46,6 +54,7 @@
 	.fill data.getSize(), data.get(i)
 #endif
 
+#if !UNMODIFIED
 /////////////////////////////////////
 // New code in free area $C865-$C8FF
 // Labels defined here, referenced by in-place patches below
@@ -291,7 +300,8 @@ VerifyBoth:
     bcc $d00c         // ORA and STA preserve carry from CMP
 #endif
 
-#if !CYLINDER_ONLY
+#if RAMBOARD
+#if RAMBOARD && !CYLINDER_ONLY
 #if FULL_CYLINDER
 .const FirstPage = $34
 #else
@@ -348,7 +358,7 @@ discardDisk:
     sta $25
     rts
 
-#if !CYLINDER_ONLY
+#if RAMBOARD && !CYLINDER_ONLY
 // A logical WRITE changes one 256-byte sector. Special controller jobs
 // can affect a whole track or the medium, so drop every tag for those.
 scanJob:
@@ -395,13 +405,13 @@ invalidate:
 #endif
 mediaChanged:
     sta $87              // original media-change path, A=0
-#if !CYLINDER_ONLY
+#if RAMBOARD && !CYLINDER_ONLY
     jsr invalidate
 #endif
     lda #$80
     rts
 
-#if !CYLINDER_ONLY
+#if RAMBOARD && !CYLINDER_ONLY
 // Return carry set and X=sector only for a logical READ on the active
 // directory track. $99 indexes the original logical T/S pair.
 candidate:
@@ -433,7 +443,7 @@ cacheRead:
     jsr discardDisk
     rts                  // controller miss; let the ROM handle the medium
 !present:
-#if !CYLINDER_ONLY
+#if RAMBOARD && !CYLINDER_ONLY
     jsr candidate
     bcc normal
     lda Tags,x
@@ -457,7 +467,7 @@ normal:
 #endif
     jmp $cf51
 
-#if !CYLINDER_ONLY
+#if RAMBOARD && !CYLINDER_ONLY
 // Stock controller accepted this read and prepared its copy pointers.
 // Preserve its buffer destination and let DOS finish the job normally.
 copyRead:
@@ -482,4 +492,7 @@ originalCopy:
     ldy #0
     ldx #1
     jmp $d558
+#endif
+#endif
+
 #endif
