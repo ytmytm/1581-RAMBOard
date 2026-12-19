@@ -181,6 +181,12 @@ directory. Each row is a separate operation.
 | `load"demo.prg",8,1` | Use the address stored in the first two bytes of the file. |
 | `save"demo.prg",8` | Create a new program file. |
 | `save"@0:demo.prg",8` | Replace an existing program file. |
+| `verify"demo.prg",8` | Compare the file with the program in BASIC memory. |
+| `verify"demo.prg",8,1` | Compare from the load address stored in the file. |
+
+After `save`, check channel 15 for write errors. Then use `verify` before
+editing the program. The C64 compares the bytes without replacing the
+program in memory. A mismatch produces `?verify error` on the computer.
 
 A PRG copied from a PC should start with a two-byte load address, low
 byte first. Changing a file's extension to .PRG does not create a C64
@@ -399,10 +405,25 @@ The drive code on channel 15 and the BASIC variable `st` have different
 meanings. For example, `st=64` after reading signals the end of the
 stream. Drive error 64 on channel 15 indicates a file type or mode problem.
 
-The root has space for 112 entries, including the volume label and extra
-VFAT entries. It can fill up even when clusters are free. Use a
-subdirectory if this happens. Renaming a VFAT file also requires room
-for a new group of entries.
+### Error 72 even when blocks are free
+
+The root holds 112 directory entries, including the volume label if
+present. A short name takes one entry. A name stored using VFAT needs
+two adjacent entries for up to 13 characters or three for 14–16
+characters, including the short alias. Even a name such as `MixEd.txt`
+needs VFAT to preserve its spelling. Two free entries separated by
+another file cannot hold this name.
+
+Try a simple 8.3 name, free adjacent entries or use an existing
+subdirectory. A subdirectory can grow if a free cluster is available.
+Renaming a file may require room for the new name before the drive
+releases the old entries.
+
+If the disk has **zero free clusters**, a write can fail after a
+successful `open`. Check channel 15 after `close` or `save`. A failed
+write to a new VFAT file can leave an empty file because the drive
+creates its directory entries at `open`. Check the listing before
+retrying. Free space first, then use `@0:` to replace the empty file.
 
 The drive has no clock. New files and directories use the fixed timestamp
 **2026-12-19 12:00:00**. Writing to an existing file preserves its creation

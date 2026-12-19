@@ -507,6 +507,20 @@ deletion, lookup by both names and a 255-character PC filename. Tests
 compare mixed-case names in the returned PETSCII listing with mdir and
 read a file using the opposite case. Directory assertions check the
 reverse-video header, parent entry, cluster counts and shortened names.
+
+The [full disk test](tests/fat12-full.bas) starts with one free cluster.
+It checks failure on byte 1025 of a replacement, an exact fit, error 72
+on further allocation, in-place updates and recovery after scratch.
+It saves the running BASIC program, verifies it with and without secondary
+address 1, then changes one byte in a REM line to trigger VERIFY ERROR.
+A separate VICE check on all four PC ROMs verified a fragmented PRG at
+$4000 using secondary address 1. Changing only the last byte at $4FFF
+triggered VERIFY ERROR and the disk image remained byte-for-byte identical.
+The [directory test](tests/fat12-slots.bas) fills the root and checks
+VFAT names with too few or nonadjacent entries, failed rename and a
+subdirectory growing across a cluster boundary. Both tests read channel
+15 and check the resulting images with mtools and `fsck.fat -n`.
+
 A separate stock 8 KiB
 test read offset 499999 and checked errors 64 and 70.
 The stock 8 KiB build also formatted a blank IMG, verified
@@ -522,6 +536,13 @@ file, media change, reset and partition checks from the read benchmark.
 The 8 KiB PC build includes the media-change hooks without the RAMBOard
 cache. These are emulator results. Real drives and the JiffyDOS
 host fast-transfer protocol remain untested.
+
+For the hardware session, record the controller and J1 position, then
+compare long seeks and repeated directory reads with the original ROM.
+Check head movement and cache consistency after writes and disk changes.
+Test precompensation on both sides of the cylinder 42/43 boundary.
+Use disposable DD disks for full formatting and PC round trips in both
+directions. Repeat SAVE and VERIFY with a JiffyDOS host and drive.
 
 Use `make run DISK=mydisk.d81` or `make run-jiffy DISK=mydisk.d81`
 with a disposable disk image. The default is the local `tests/fixtures/test.d81`. Both targets select a true 1581 at device 8 and enable
