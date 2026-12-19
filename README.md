@@ -81,6 +81,229 @@ For JiffyDOS, supply your own `rom/JiffyDOS_1581.bin`. Program the resulting
 32 KiB image into a compatible drive ROM replacement. The default images are
 `1581-318045-02-patched.bin` and `JiffyDOS_1581-patched.bin` in `build/directory/`.
 
+### Optional PC floppy mode
+
+See the [FAT12 User Manual](FAT12-USER-MANUAL.md) for a quick start, BASIC examples and troubleshooting.
+
+[config.mk](config.mk) selects the patches at assembly time. Existing builds
+keep FAT12 disabled. Set `PATCHES=0` to produce an exact copy of the input
+ROM in `build/unmodified/`. Command-line settings override the file.
+
+| Build | Target | Output directory with default timing options |
+|---|---|---|
+| `make FAT12=1 RAMBOARD=0` | Original 8 KiB drive | `build/stock-ram/fat12/` |
+| `make FAT12=1 RAMBOARD=1` | 16 KiB drive | `build/directory/fat12/` |
+
+Both builds produce a 32 KiB ROM. Use `make jiffy` with the same options
+for a local JiffyDOS image. There is no RAM detection. The 16 KiB version
+requires `CACHE=directory`. The two-sided controller patches assume the
+Commodore layout and are excluded from PC builds.
+
+The drive starts in CBM DOS. Close data files before switching modes.
+For a first test, use a copy of a standard PC DD 720 KiB FAT12 disk.
+
+```basic
+OPEN15,8,15,"U0>M2":CLOSE15
+LOAD"$",8
+LIST
+OPEN15,8,15,"CD:GAMES":CLOSE15
+LOAD"DEMO.PRG",8,1
+```
+
+| Command | Operation |
+|---|---|
+| `U0>M2` or `I` while in PC mode | Mount the disk at its root and check both FATs |
+| `CD:NAME` | Enter a subdirectory by its displayed name or DOS alias |
+| `CD:..` or `CD←` | Go to the parent (left-arrow character $5F) |
+| `CD:/` | Return to the root |
+| `MD:NAME` | Create a subdirectory |
+| `RD:NAME` | Remove an empty subdirectory. A nonempty one returns error 71 |
+| `N0:LABEL` | Quick format an existing valid PC volume |
+| `N0:LABEL,ID` | Format and verify all tracks, then create FAT12. ID is two characters |
+| `R:NEW.PRG=OLD.PRG` | Rename a file within the current directory |
+| `S:OLD.PRG` | Delete one file |
+| `U0>M0` | Restore CBM DOS and invalidate both caches |
+
+#### Files and sequential channels
+
+Use regular PRGs with the two-byte little-endian load address in the file.
+LOAD and sequential OPEN support `?` and a trailing `*` on 8.3 names. SAVE creates a
+file on secondary address 1. Use `SAVE"@0:DEMO.PRG",8` to replace it.
+The drive keeps the old chain until the new directory entry is on disk,
+so replacement needs enough free clusters for the entire new file.
+A file already open for reading cannot be replaced (error 70).
+
+```basic
+10 OPEN2,8,2,"@0:DATA.SEQ,S,W"
+20 PRINT#2,"ALPHA,42":CLOSE2
+30 OPEN2,8,2,"DATA.SEQ,S,A"
+40 PRINT#2,"BETA,17":CLOSE2
+50 OPEN2,8,2,"DATA.SEQ,S,R"
+60 INPUT#2,A$,N:PRINT A$,N
+70 GET#2,B$:PRINT B$;:IF ST=0 THEN 70
+80 CLOSE2
+```
+
+The [ROM](fat12.asm) supports three concurrent readers, one writer and the
+status channel. Close data files before listing a directory or changing
+directories. The filename includes any extension. For example,
+`OPEN2,8,2,"DATA.PRG,S,R"`, `OPEN2,8,2,"DATA.PRG,U,R"` and
+`OPEN2,8,2,"DATA.PRG,R"` read the same bytes. The optional S/P/U type
+never adds, removes or checks an extension. The listing shows PRG for
+`.PRG`, USR for `.USR` and SEQ for other files as display hints only.
+
+Data passes through unchanged, including PETSCII and carriage returns.
+Use R for reading. W creates a file and returns 63 if it already exists.
+Only `@0:NAME,W` replaces an existing file. A opens an existing writable
+file at EOF without truncation. It shares the single writer slot with W.
+Opening with W and closing immediately creates a zero-byte file. IEC
+attaches EOI to a byte, so the drive sends one NUL with EOI for an empty
+stream. On C64 BASIC,
+`GET#` returns an empty string and `ST=64`. A binary client cannot distinguish
+that response from a one-byte file containing NUL.
+
+#### VFAT and the 16-character directory
+
+Both RAM sizes support up to 16 characters per component, including the
+extension. Use SHIFT+C= to select the mixed-case C64 character set. The ROM
+leaves this choice to the user. In that set PETSCII $41–$5A means a–z and
+$C1–$DA means A–Z. In the default graphics set, upper-case PC letters can
+appear as graphics. Filename lookup ignores ASCII case. The drive converts
+names between PETSCII and ASCII while leaving file contents unchanged.
+
+The reverse-video heading shows the volume label at the root (or `PC FAT12`
+if absent) and the current directory name below it. The listing omits
+`.` and keeps `..`. Each block is one FAT allocation unit, **1024 bytes**
+(two 512-byte sectors). The file count rounds up to whole clusters. Empty
+files and directories show zero. BLOCKS FREE counts unused clusters, so
+the clusters used by subdirectories do reduce free space.
+
+The drive stores 8.3 names with independent lower-case flags for the base
+and extension, for example `plain.TXT`. A component with mixed case such
+as `MixEd.Bin`, spaces or a longer name gets one or two VFAT slots and a
+checked DOS alias such as `MIXED~01.BIN`. The alias counter runs from 01
+through 99. A new VFAT file appears empty at OPEN. CLOSE commits data and
+size. Rename involving VFAT needs space for a new group of entries. Scratch
+and RD remove associated VFAT slots. An invalid sequence or checksum
+protects the associated short entry against changes. The root has 112
+slots including the volume label. Subdirectories grow by one cluster.
+
+For names longer than 16 characters, the drive shows the first 14 characters
+and a two-character suffix. For example, `ABCDEFGHIJKLMNOP-one.txt` and
+`ABCDEFGHIJKLMNOP-two.txt` can appear as `ABCDEFGHIJKLMN#1` and
+`ABCDEFGHIJKLMN#2`. The first 35 shortened names in directory order share
+a counter from `#1` through `#9`, then `#A` through `#Z`. Further entries use
+11 characters plus `#` and the four-digit hex position of the short entry.
+The counter restarts in each directory. **List again after directory
+changes** because adding, deleting or renaming an entry can renumber a
+shortcut. The DOS 8.3 alias also works for exact lookup.
+
+Positions 12 and 15 in a new 16-character name reserve `#` for these
+suffixes. Unsupported characters in PC names are represented by underscores
+and trigger shortening. Reading and updating data preserve the original
+long name on disk. Wildcards match DOS aliases.
+
+#### Byte positioning and updates
+
+In PC mode, send five binary bytes on channel 15. The first is ASCII
+`P` ($50), followed by the secondary address (0–14 or $60–$6E), then
+the absolute 24-bit byte offset, least significant byte first. A trailing
+carriage return is optional. The first byte is at offset 0. For a PRG,
+offsets 0 and 1 address the two load-address bytes.
+
+```basic
+10 OPEN15,8,15,"U0>M2"
+20 OPEN7,8,2,"DATA.PRG,S,R"
+30 PRINT#15,"P"CHR$(2)CHR$(0)CHR$(4)CHR$(0)
+40 INPUT#15,E,M$,T,S
+50 IF E=0 THEN GET#7,A$:PRINT ASC(A$+CHR$(0))
+60 CLOSE7:CLOSE15
+```
+
+This positions secondary address 2 (logical file 7) at offset 1024.
+The next read returns that byte. Seeking works after EOI. R requires a
+position strictly below EOF. A allows EOF too. Positions outside those
+bounds return 50 and leave the cursor unchanged. A closed channel returns
+70. W and directory channels return 64. Native CBM DOS retains its REL
+semantics. PC mode does not implement REL records.
+
+For a file of at least four bytes, the following program reads byte 0,
+overwrites bytes 1 and 2, then reads back byte 1 on the same channel.
+
+```basic
+10 OPEN15,8,15,"U0>M2":OPEN2,8,2,"DATA.BIN,S,A"
+20 P$="P"+CHR$(2):Z$=CHR$(0)
+30 PRINT#15,P$+Z$+Z$+Z$:GET#2,A$
+40 PRINT#15,P$+CHR$(1)+Z$+Z$:PRINT#2,"XY";
+50 PRINT#15,P$+CHR$(1)+Z$+Z$:GET#2,B$:PRINT B$
+60 CLOSE2:CLOSE15
+```
+
+GET#, INPUT# and PRINT# share a byte cursor. The trailing semicolon prevents
+PRINT# from writing a carriage return. Writes replace bytes in place and
+extend the file once they reach EOF. Seek to the current size or reopen
+with A to append. Check the status channel before writing after a seek,
+especially if the file size is unknown. A dirty sector is written on a
+sector change, successful seek or CLOSE. In-place changes can therefore
+reach disk before CLOSE. Always close the file to commit growth.
+
+The drive walks the validated cluster chain from its start using the
+in-memory FAT and requests only the target sector from the controller.
+It does not stream skipped file data across IEC.
+
+#### FAT timestamps
+
+The drive has no real-time clock. In PC mode, the ROM uses the fixed
+local time **2026-12-19 12:00:00** for new files, directories and volume
+labels. Writes to existing files preserve the original creation timestamp
+and set the modification time and access date at CLOSE, even for an
+overwrite that keeps the file size. Reading (including through A) and
+renaming preserve existing timestamps. FAT stores only a date for access.
+The constants `fixedDate` and `fixedTime` are in [fat12.asm](fat12.asm).
+
+#### Formatting and write safety
+
+**Both N commands erase files. Use a disposable disk.** Quick format
+rewrites the boot sector, both FATs and the root directory. A full format
+also issues the 1581 FORMATDK job with nine sectors per side and PC head
+IDs. Use a label of 1–11 upper-case letters or digits. An unformatted disk
+can return 74 on `U0>M2`. PC mode stays selected so the explicit command
+`OPEN15,8,15,"N0:PCDISK,81":CLOSE15` can format it. For VICE, start with
+a 737280-byte IMG. D81 images use a different geometry.
+
+Writes are **experimental** and are not atomic. Close files before changing
+disks. A failed transfer can require repair on the PC. A mismatched FAT
+mirror prevents mounting.
+
+The supported BPB specifies 512-byte sectors, 9 sectors per side, 80
+cylinders, two heads, 2 sectors per cluster, one reserved sector, two
+3-sector FATs, 112 root entries and media byte $F9. In PC mode the controller
+uses $0C00–$1DFF for nine sectors. The writer stages a sector at
+$1E00–$1FFF. Readers share $0300–$04FF. The drive uses
+$0500–$05FF for state and $0600–$0BFF for the entire FAT. The 16 KiB build
+adds a 14-slot directory sector cache. Both versions use the physical
+controller jobs $B2 and $B4, then $A2 for writeback. VFAT keeps a
+16-character window in $0530–$053F. Directory changes reuse the writer
+buffer for slot addresses before streaming starts. The 8 KiB build has
+no spare 512-byte sector buffer. With RAMBOard, all 14 cache slots remain
+available and $3C20–$3EFF (736 bytes) is unused in PC mode.
+
+With the default controller fixes, the remaining contiguous space in the
+PC code segment is as follows. This excludes separate gaps elsewhere in ROM.
+
+| ROM | 8 KiB RAM | 16 KiB RAM |
+|---|---:|---:|
+| 318045-02 | 1439 bytes | 1353 bytes |
+| JiffyDOS | 172 bytes | 86 bytes |
+
+The JiffyDOS builds also use $DDF0–$DF53 for the directory heading and
+case conversion, leaving another 172 bytes before $E000.
+
+The packed FAT entry arithmetic was checked against
+[Linux fatent.c](https://github.com/torvalds/linux/blob/master/fs/fat/fatent.c)
+and [FatFs get_fat and put_fat](https://github.com/zephyrproject-rtos/fatfs/blob/master/ff.c).
+The tests exercise the split entries at clusters 341 and 682.
+
 ### JiffyDOS 1581 ROM and patches
 
 The **unmodified** 32 KiB `rom/JiffyDOS_1581.bin` used for testing reports
@@ -222,12 +445,53 @@ With the GTK3 VICE build dependencies installed:
 git clone https://github.com/VICE-Team/svn-mirror.git vice
 git -C vice checkout 157e7449f59c871687838986c3979f5abccd2b68
 git -C vice apply ../vice-1581-ram-expansion.patch
+# Also apply this patch for raw 737280-byte PC images
+git -C vice apply ../vice-1581-pc720.patch
 make vice-build
 ```
 
+For PC images, run `make test-fat12` with dosfstools, mtools and `petcat` on PATH.
+The [test](tests/fat12.py) uses a temporary directory, prints its path and
+retains the VICE logs and disk copies. The PC patch maps raw images to the
+true-drive MFM emulator. Use true drive emulation, since VICE's virtual
+filesystem still assumes CBM DOS. Launch a disposable image with
+`make run FAT12=1 RAMBOARD=0 DISK=copy.img` for the 8 KiB build.
+
+In local x64sc tests, both RAM sizes passed on 318045-02 and JiffyDOS
+using the standard C64 KERNAL. Checks covered directory traversal, OPEN,
+repeated fragmented LOAD, SAVE, rename, scratch, disk change, CBM mode
+restoration, rejection of a mismatched FAT, extraction by mtools and
+`fsck.fat -n`. The [BASIC regression](tests/fat12.bas) covers sequential
+I/O, concurrent channels, empty files, replacement, append, MD, RD and
+quick format. It also seeks in a fragmented 70000-byte PRG opened with
+`,S,R`, checks that a second reader keeps its position, rewinds after EOI
+and verifies error 50 without consuming data.
+The [update test](tests/fat12-update.bas) mixes GET#, PRINT# and P on
+one channel, changes data across sector and cluster boundaries and checks
+the result on the PC side. It also exercises VFAT creation, rename,
+deletion, lookup by both names and a 255-character PC filename. Tests
+compare mixed-case names in the returned PETSCII listing with mdir and
+read a file using the opposite case. Directory assertions check the
+reverse-video header, parent entry, cluster counts and shortened names.
+A separate stock 8 KiB
+test read offset 499999 and checked errors 64 and 70.
+The stock 8 KiB build also formatted a blank IMG, verified
+the fill pattern and read all 1440 tagged sectors byte-for-byte.
+Additional full formats with an emulated WD1772 and J1 open (16 KiB
+stock and both JiffyDOS builds) produced the same IMG as the 8 KiB
+stock build on WD1770. A separate 8 KiB test filled a subdirectory,
+extended it with MD, and confirmed that replacement of a file open for
+reading returned 70 and preserved the original bytes.
+
+Both stock-based PC builds also passed the CBM directory,
+file, media change, reset and partition checks from the read benchmark.
+The 8 KiB PC build includes the media-change hooks without the RAMBOard
+cache. These are emulator results. Real drives and the JiffyDOS
+host fast-transfer protocol remain untested.
+
 Use `make run DISK=mydisk.d81` or `make run-jiffy DISK=mydisk.d81`
 with a disposable disk image. The default is the local `tests/fixtures/test.d81`. Both targets select a true 1581 at device 8 and enable
-`-drive8ram2000`. Rebuild VICE if you previously applied the RAM-only patch.
+`-drive8ram2000` by default. Use `RAMBOARD=0` to disable it. Rebuild VICE if you previously applied the RAM-only patch.
 Use a clean checkout for the commands above.
 
 The patched emulator defaults to a WD1770. At drive reset, automatic J1

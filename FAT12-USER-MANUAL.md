@@ -1,0 +1,370 @@
+# Commodore 1581 FAT12 User Manual
+
+Use a 3½-inch double-density (DD) 720 KiB floppy to exchange files between
+your Commodore 64 and a PC. Once you select PC mode, the drive handles
+FAT12 and you can use the usual Commodore BASIC commands.
+
+**Start with a copy of your disk.** Write support is experimental. The ROM
+has been tested in VICE with true drive emulation. Physical drives and
+high-speed transfers with a JiffyDOS host still need testing.
+
+## 1. Getting started
+
+You need a 1581 with a FAT12-enabled ROM. The 8 KiB version runs on an
+unexpanded drive. The 16 KiB version requires a RAMBOard. Both offer the
+same commands. The ROM does not detect the expansion automatically.
+See [Choosing a ROM](#choosing-a-rom) if you need to build one.
+
+The examples use **device 8**. If your drive has a different device
+number, substitute it in `open`, `load` and `save`. Channel 15 is the
+drive's command and status channel.
+
+1. Insert a PC-formatted 720 KiB FAT12 disk. A 1.44 MB HD disk or a D81
+   image uses a different format.
+2. Press **SHIFT+C=** on the C64 to select the mixed-case character set.
+   Skip this step if you can already see lowercase letters.
+3. Enter each of the following lines and press RETURN.
+
+```basic
+open15,8,15,"u0>m2":close15
+load"$",8
+list
+```
+
+The character after `u` is **zero**. Type the commands and mode letters
+without SHIFT. In the default character set the same keystrokes display
+`OPEN15,8,15,"U0>M2":CLOSE15`. The drive leaves the choice of character
+set to you.
+
+**Save your BASIC program before loading a directory.** On the C64,
+`load"$",8` replaces the program in memory with the directory listing.
+
+### Returning to Commodore disks
+
+Close all data files, then enter the following command.
+
+```basic
+open15,8,15,"u0>m0":close15
+```
+
+The drive starts in CBM DOS after power-on or a drive reset. Closing
+channel 15 leaves PC mode active. When you insert another PC disk, use
+`u0>m2` again to check both copies of the FAT and return to the root
+directory.
+
+## 2. Reading a directory
+
+Here is a listing from a disk created on a PC.
+
+```text
+0 "LINUX TEST1     " pc 12
+1   "HELLO.PRG"        prg
+1   "LOG.SEQ"          seq
+1   "NOTES.TXT"        seq
+1   "Long File 01.prg" prg
+1   "ABCDEFGHIJKLMN#1" seq
+1   "ABCDEFGHIJKLMN#2" seq
+0   "GAMES"            dir
+0   "My Documents"     dir
+0   "ABCDEFGHIJKLMN#3" dir
+699 blocks free.
+```
+
+- The reverse-video heading shows the volume label at the root and the
+  current directory name in a subdirectory. A disk without a label shows
+  `PC FAT12` at the root.
+- **One block is 1024 bytes** on these disks. This is one FAT cluster,
+  made up of two 512-byte sectors. A 1025-byte file uses two blocks.
+  An empty file uses zero.
+- Directories appear as `dir` with a size of zero. The clusters used by
+  subdirectories still reduce the free space on the disk.
+- `699 blocks free.` means 699 × 1024 = 715,776 bytes available. A freshly
+  formatted disk has 713 free clusters.
+- The drive displays `prg` for .PRG, `usr` for .USR and `seq` for all
+  other files. These are hints based on the filename extension.
+
+### Filenames and letter case
+
+Include the extension when entering a filename. The drive preserves
+capitalization and ignores ASCII letter case during lookup. For example,
+you can open `MixEd.Bin` as `mixed.bin`. If you see graphics in place of
+letters, press SHIFT+C=.
+
+The drive converts filenames between PETSCII and ASCII. **File contents
+pass through unchanged.** Programs and binary data retain every byte.
+Text files may need separate character and line-ending conversion.
+BASIC's `print#` adds a carriage return unless you end the statement with
+a semicolon.
+
+A new name can contain up to **16 characters including the dot and
+extension**. Use English letters, digits, internal spaces, dots and
+hyphens. Avoid commas, colons, equals signs and wildcards. In a
+16-character name, positions 12 and 15 are reserved for the drive's use
+of `#`. Other characters are allowed in those positions.
+
+The full PC name stays on disk when the drive displays a shorter name.
+
+| PC name | Example C64 name |
+|---|---|
+| `Long File 01.prg` | `Long File 01.prg` |
+| `ABCDEFGHIJKLMNOP-one.txt` | `ABCDEFGHIJKLMN#1` |
+| `ABCDEFGHIJKLMNOP-two.txt` | `ABCDEFGHIJKLMN#2` |
+
+The first 35 shortened names in each directory get suffixes from `#1`
+through `#9`, then `#A` through `#Z`. Further entries use 11 characters
+and a suffix such as `#00DB`. The drive replaces unsupported characters
+with underscores and adds a suffix. Full Unicode is unavailable.
+
+**Reload the directory after making changes.** Shortcuts can be
+renumbered. Check the current name before deleting or replacing a file.
+For a reference in a program, you can also use the DOS 8.3 alias shown
+on the PC, such as `ABCDEF~1.TXT`. When reading, `?` matches one
+character and a trailing `*` matches the rest of the name. Wildcards
+apply to 8.3 names.
+
+## 3. Drive commands and directories
+
+In direct mode, send a single command with `open`. For example, enter
+the following lines to open the My Documents directory and list it.
+
+```basic
+open15,8,15,"cd:My Documents":close15
+load"$",8
+list
+```
+
+A subdirectory contains a `..` entry for its parent. The drive hides
+the `.` entry. Move one level at a time. To reach `GAMES/ARCADE` from the
+root, send `cd:games` followed by `cd:arcade`.
+
+| Text sent on channel 15 | Action |
+|---|---|
+| `u0>m2` | Select PC mode and open the root directory. |
+| `i` | In PC mode, check the disk again and return to the root. |
+| `cd:games` | Enter the GAMES directory. |
+| `cd:..` or `cd←` | Go up one level. The second form uses the left-arrow key, code $5F. |
+| `cd:/` | Return directly to the root. |
+| `md:games` | Create a subdirectory. |
+| `rd:games` | Remove an empty subdirectory. Move to its parent first. |
+| `r:new.prg=old.prg` | Rename a file in the current directory. The new name goes on the left. |
+| `s:old.prg` | Delete the named file without confirmation. |
+| `u0>m0` | Return to CBM DOS. |
+
+Close data files before listing a directory, changing directories,
+renaming or deleting files, creating or removing directories, or
+switching modes. Inside a program, you can keep channel 15 open, send
+commands with `print#15` and read the results with `input#15`.
+
+```basic
+10 open15,8,15,"u0>m2"
+20 input#15,e,m$,t,s:print e;m$;t;s
+30 if e<>0 then 70
+40 print#15,"md:games"
+50 input#15,e,m$,t,s:print e;m$;t;s
+70 close15
+```
+
+## 4. Loading and saving programs
+
+These examples assume PC mode is active and you are in the intended
+directory. Each row is a separate operation.
+
+| BASIC command | Action |
+|---|---|
+| `load"demo.prg",8` | Load at the start of BASIC memory. |
+| `load"demo.prg",8,1` | Use the address stored in the first two bytes of the file. |
+| `save"demo.prg",8` | Create a new program file. |
+| `save"@0:demo.prg",8` | Replace an existing program file. |
+
+A PRG copied from a PC should start with a two-byte load address, low
+byte first. Changing a file's extension to .PRG does not create a C64
+program.
+
+When you use `@0:`, the drive releases the old clusters only after
+writing the new directory entry. You need enough free space for **the
+entire new file**. Close any channels reading the old file first.
+
+## 5. Data files
+
+The drive supports three readers, one writer or update channel, and the
+command channel at the same time. In `open2,8,2`, the first 2 is the
+logical file number in BASIC. The last 2 is the secondary address, which
+selects a channel on the drive. Use channels 2–14 for data files.
+
+| Example | Mode |
+|---|---|
+| `open2,8,2,"data.txt,s,r"` | Read from the beginning. |
+| `open2,8,2,"data.txt,s,w"` | Create a file. An existing name returns error 63. |
+| `open2,8,2,"@0:data.txt,s,w"` | Replace the previous contents, starting at byte zero. |
+| `open2,8,2,"data.txt,s,a"` | Update an existing file. The initial position is at the end. |
+
+The type hints `,s`, `,p` and `,u` are optional. You can use
+`open2,8,2,"data.prg,s,r"` even when the directory says `prg`. Adding
+`,s` leaves the extension unchanged. PC mode does not support REL files.
+
+### Write, append and read two lines
+
+Select PC mode and a directory that does not already contain `scores.txt`.
+Enter this program and type `run`.
+
+```basic
+10 open15,8,15
+20 open2,8,2,"scores.txt,s,w":gosub200
+30 print#2,"alpha,42":close2:gosub200
+40 open2,8,2,"scores.txt,s,a":gosub200
+50 print#2,"beta,17":close2:gosub200
+60 open2,8,2,"scores.txt,s,r":gosub200
+70 for i=1 to 2:input#2,a$,n:print a$;n:next
+80 close2:close15:end
+200 input#15,e,m$,t,s
+210 if e=0 then return
+220 print e;m$;t;s:close2:close15:end
+```
+
+The program prints `alpha` with 42 and `beta` with 17. Use `input#` for
+fields and `get#` for individual bytes. Check `st` immediately after
+`get#`, before any other I/O. A value of 64 marks the end of the stream
+and can accompany the last valid byte.
+
+Closing a new file without writing creates a zero-byte file. When you
+read it, the drive sends one zero byte with the end-of-information
+signal. BASIC returns an empty string and `st=64`. A file containing a
+single zero byte produces the same response.
+
+## 6. Positioning a file with P
+
+Modes `r` and `a` allow direct access to a byte in the file. Positions
+start at **zero**. In a PRG, positions 0 and 1 address the two load
+address bytes.
+
+Send five bytes on channel 15 in the order shown below.
+
+| Byte | Value |
+|---|---|
+| 1 | Unshifted `p`, PETSCII code $50. |
+| 2 | Secondary address of the data channel, 0–14. Codes $60–$6E also work. |
+| 3–5 | Absolute 24-bit byte position, least significant byte first. |
+
+The trailing carriage return from `print#15` is optional. Mode `r`
+requires an existing byte. Mode `a` also accepts a position equal to
+the file length so you can append. An out-of-range position returns
+error 50 and leaves the cursor unchanged. **Check the result of P
+before writing.**
+
+### Read, change and reread on one channel
+
+This program replaces bytes 1 and 2 of `sample.bin` with `xy`. Use a
+copy with at least three bytes and select PC mode first. The BASIC file
+number is 7 and the drive channel is 2. The P command uses **2**.
+
+```basic
+10 open15,8,15
+20 open7,8,2,"sample.bin,s,a":gosub300
+30 b=0:gosub200:get#7,a$:print a$
+40 b=1:gosub200:print#7,"xy";
+50 b=1:gosub200:get#7,a$:print a$
+60 close7:gosub300:close15:end
+200 h=int(b/65536):m=int(b/256)-256*h
+210 l=b-256*m-65536*h
+220 print#15,"p"chr$(2)chr$(l)chr$(m)chr$(h)
+300 input#15,e,m$,t,s
+310 if e=0 then return
+320 print e;m$;t;s:close7:close15:end
+```
+
+Variable `b` sets the position. For example, `b=1024:gosub200` selects
+the start of the second cluster. The semicolon in line 40 suppresses
+the carriage return. Line 50 should read back `x`.
+
+Reading and writing advance the same cursor. Writes replace bytes in
+place and extend the file when they reach the end. To resume appending,
+seek to the current file length or close the file and reopen it in mode `a`.
+
+**Closing a file cannot undo writes.** The drive can write a modified
+sector when it moves to the next sector or executes P. Always close
+files before ejecting a disk. After writing, check the drive status
+again after `close`.
+
+## 7. Formatting
+
+**Both format commands erase the disk.** Check the device number and
+the disk before proceeding. First select PC mode with `u0>m2`. A blank
+disk may return error 74. PC mode remains active so you can issue a
+full format command.
+
+| Command on channel 15 | When to use it |
+|---|---|
+| `n0:archive` | Quick format a valid 720 KiB PC disk. Rebuild the boot sector, both FATs and the root directory. |
+| `n0:archive,81` | Format and verify all tracks, then create FAT12. Supply a two-character ID after the comma. |
+
+Use a label of 1–11 English letters or digits. The drive converts it to
+uppercase. The following program performs a **full format** and prints
+the result. Start with an empty BASIC program in PC mode. Check the
+disk again before typing `run`.
+
+```basic
+10 open15,8,15,"n0:archive,81"
+20 input#15,e,m$,t,s:print e;m$;t;s
+30 close15
+```
+
+Wait for the operation to finish. After a successful format, check
+the disk with `load"$",8` and `list`. In VICE, use a disposable copy
+of a raw IMG file exactly 737,280 bytes long and an emulator build
+with 1581 PC 720 KiB support.
+
+## 8. Troubleshooting
+
+C64 BASIC V2 requires a running program for `input#`. Typing it directly
+at the `ready.` prompt produces `?illegal direct error`. Add these lines
+after the operation you want to check. Skip line 900 if channel 15 is
+already open.
+
+```basic
+900 open15,8,15
+910 input#15,e,m$,t,s:print e;m$;t;s
+920 close15
+```
+
+| Drive code | Meaning or action |
+|---|---|
+| 00 | Operation completed successfully. |
+| 01 | Result of a scratch command (`s:`). |
+| 26 | Check write protection, file attributes and the VFAT entry. |
+| 30 / 33 | Check command syntax, name length and allowed characters. |
+| 50 | Position outside the file. Check the length and open mode. |
+| 62 | File or directory missing. Check the current directory, extension and shortcut. |
+| 63 | Name already in use. Choose another name or use `@0:` to replace the file deliberately. |
+| 64 | P cannot position this channel. Open a regular file in mode `r` or `a`. |
+| 70 | Check the channel number and close unused files. |
+| 71 | For `rd:`, check that the directory is empty. Otherwise check the disk on a PC. |
+| 72 | Check for free clusters and space in the directory. |
+| 74 | Check that the disk is present, uses the 720 KiB format and has matching FAT copies. |
+
+The drive code on channel 15 and the BASIC variable `st` have different
+meanings. For example, `st=64` after reading signals the end of the
+stream. Drive error 64 on channel 15 indicates a file type or mode problem.
+
+The root has space for 112 entries, including the volume label and extra
+VFAT entries. It can fill up even when clusters are free. Use a
+subdirectory if this happens. Renaming a VFAT file also requires room
+for a new group of entries.
+
+The drive has no clock. New files and directories use the fixed timestamp
+**2026-12-19 12:00:00**. Writing to an existing file preserves its creation
+time and sets its modification time to the same fixed value. Use another
+way to identify the newest copy of a file.
+
+## Choosing a ROM
+
+If you already have the correct ROM, skip this section. Run these commands
+from the project root. FAT12 is disabled by default.
+
+| Hardware | Command | Output directory |
+|---|---|---|
+| Standard 1581, 8 KiB | `make FAT12=1 RAMBOARD=0` | `build/stock-ram/fat12/` |
+| 1581 with RAMBOard, 16 KiB | `make FAT12=1 RAMBOARD=1 CACHE=directory` | `build/directory/fat12/` |
+
+The ROM image is 32 KiB. To use your own JiffyDOS ROM, add the target
+`jiffy` after `make`. See the [README](README.md#optional-pc-floppy-mode)
+for setup instructions and VICE requirements.
