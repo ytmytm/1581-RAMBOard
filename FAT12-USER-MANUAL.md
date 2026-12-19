@@ -41,7 +41,10 @@ set to you.
 
 ### Returning to Commodore disks
 
-Close all data files, then enter the following command.
+Close all data files and **insert a Commodore 1581 disk before switching
+back**. Both mode commands automatically initialize the selected file
+system, just like sending `i` in that mode. With the wrong disk inserted,
+initialization can report an error even though the mode has changed.
 
 ```basic
 open15,8,15,"u0>m0":close15
@@ -99,7 +102,7 @@ a semicolon.
 A new name can contain up to **16 characters including the dot and
 extension**. Use English letters, digits, internal spaces, dots and
 hyphens. Avoid commas, colons, equals signs and wildcards. In a
-16-character name, positions 12 and 15 are reserved for the drive's use
+16-character name, positions 14 and 15 are reserved for the drive's use
 of `#`. Other characters are allowed in those positions.
 
 The full PC name stays on disk when the drive displays a shorter name.
@@ -111,9 +114,11 @@ The full PC name stays on disk when the drive displays a shorter name.
 | `ABCDEFGHIJKLMNOP-two.txt` | `ABCDEFGHIJKLMN#2` |
 
 The first 35 shortened names in each directory get suffixes from `#1`
-through `#9`, then `#A` through `#Z`. Further entries use 11 characters
-and a suffix such as `#00DB`. The drive replaces unsupported characters
-with underscores and adds a suffix. Full Unicode is unavailable.
+through `#9`, then `#A` through `#Z`. The next name uses the first 13
+characters and `#10`. The counter continues through `#ZZ`. Beyond 1,295
+shortened names in one directory, the drive shows the DOS 8.3 alias.
+Unsupported characters are replaced with underscores and trigger shortening.
+Full Unicode is unavailable.
 
 **Reload the directory after making changes.** Shortcuts can be
 renumbered. Check the current name before deleting or replacing a file.
@@ -141,14 +146,15 @@ root, send `cd:games` followed by `cd:arcade`.
 |---|---|
 | `u0>m2` | Select PC mode and open the root directory. |
 | `i` | In PC mode, check the disk again and return to the root. |
-| `cd:games` | Enter the GAMES directory. |
-| `cd:..` or `cd←` | Go up one level. The second form uses the left-arrow key, code $5F. |
-| `cd:/` | Return directly to the root. |
+| `cd:games` or `cd/games` | Enter the GAMES directory. |
+| `cd:..`, `cd←` or `cd:←` | Go up one level. The last two forms use the left-arrow key, code $5F. |
+| `cd:/` or `cd/` | Return directly to the root. |
 | `md:games` | Create a subdirectory. |
 | `rd:games` | Remove an empty subdirectory. Move to its parent first. |
 | `r:new.prg=old.prg` | Rename a file in the current directory. The new name goes on the left. |
 | `s:old.prg` | Delete the named file without confirmation. |
-| `u0>m0` | Return to CBM DOS. |
+| `v` or `v0` | Check the entire disk and free orphan clusters. Back up the disk first. |
+| `u0>m0` | Return to CBM DOS and initialize the Commodore disk. |
 
 Close data files before listing a directory, changing directories,
 renaming or deleting files, creating or removing directories, or
@@ -197,6 +203,13 @@ selects a channel on the drive. Use channels 2–14 for data files.
 | `open2,8,2,"data.txt,s,w"` | Create a file. An existing name returns error 63. |
 | `open2,8,2,"@0:data.txt,s,w"` | Replace the previous contents, starting at byte zero. |
 | `open2,8,2,"data.txt,s,a"` | Update an existing file. The initial position is at the end. |
+| `open2,8,2,"data.txt,s,m"` | Update an existing file from byte zero without truncating it. |
+
+Both `m` and `a` allow reading and writing on the same channel and require
+an existing writable file. They share the single writer slot with `w`.
+On this 1581 ROM, `m` is equivalent to opening with `a` and immediately
+positioning at byte zero. This extends the read-only behavior of `m` for
+ordinary FAT files on sd2iec.
 
 The type hints `,s`, `,p` and `,u` are optional. You can use
 `open2,8,2,"data.prg,s,r"` even when the directory says `prg`. Adding
@@ -233,20 +246,26 @@ single zero byte produces the same response.
 
 ## 6. Positioning a file with P
 
-Modes `r` and `a` allow direct access to a byte in the file. Positions
+Modes `r`, `a` and `m` allow direct access to a byte in the file. Positions
 start at **zero**. In a PRG, positions 0 and 1 address the two load
 address bytes.
 
-Send five bytes on channel 15 in the order shown below.
+Send the command on channel 15 in the order shown below.
 
 | Byte | Value |
 |---|---|
 | 1 | Unshifted `p`, PETSCII code $50. |
 | 2 | Secondary address of the data channel, 0–14. Codes $60–$6E also work. |
-| 3–5 | Absolute 24-bit byte position, least significant byte first. |
+| 3 onward | Absolute byte position, one to four bytes, least significant byte first. |
 
-The trailing carriage return from `print#15` is optional. Mode `r`
-requires an existing byte. Mode `a` also accepts a position equal to
+Omitted high bytes are zero. **End the binary command with a semicolon**
+to suppress the carriage return, especially with a one- or two-byte
+position. For example, `print#15,"p"chr$(2)chr$(13);` seeks to byte 13.
+Three- and four-byte positions also accept a trailing carriage return.
+On a 720 KiB disk the fourth position byte must be zero. For compatibility,
+a fourth byte of 13 at the end of the command counts as a carriage return.
+
+Mode `r` requires an existing byte. Modes `a` and `m` also accept a position equal to
 the file length so you can append. An out-of-range position returns
 error 50 and leaves the cursor unchanged. **Check the result of P
 before writing.**
@@ -259,14 +278,14 @@ number is 7 and the drive channel is 2. The P command uses **2**.
 
 ```basic
 10 open15,8,15
-20 open7,8,2,"sample.bin,s,a":gosub300
-30 b=0:gosub200:get#7,a$:print a$
+20 open7,8,2,"sample.bin,s,m":gosub300
+30 get#7,a$:print a$
 40 b=1:gosub200:print#7,"xy";
 50 b=1:gosub200:get#7,a$:print a$
 60 close7:gosub300:close15:end
 200 h=int(b/65536):m=int(b/256)-256*h
 210 l=b-256*m-65536*h
-220 print#15,"p"chr$(2)chr$(l)chr$(m)chr$(h)
+220 print#15,"p"chr$(2)chr$(l)chr$(m)chr$(h);
 300 input#15,e,m$,t,s
 310 if e=0 then return
 320 print e;m$;t;s:close7:close15:end
@@ -285,12 +304,47 @@ sector when it moves to the next sector or executes P. Always close
 files before ejecting a disk. After writing, check the drive status
 again after `close`.
 
-## 7. Formatting
+## 7. Checking a disk and recovering space
+
+Use `v` or `v0` in PC mode if an interrupted write has left clusters
+allocated to files that no longer exist. **Make a backup first.** If you
+want to recover lost files, use a PC recovery tool before running this
+command. The drive frees their space for reuse.
+
+Close all data channels and leave the disk in the drive until the
+command finishes. Run this short program to check the status.
+
+```basic
+10 open15,8,15,"v"
+20 input#15,e,m$,t,s:print e;m$;t;s
+30 close15
+```
+
+The drive checks both FAT copies and walks every directory, starting at
+the root. It frees unreachable clusters in both FATs and preserves bad
+and reserved cluster markers. A clean disk needs no writes. After a
+successful check, the current directory is the root. Use `load"$",8` and
+`list` to see the new free count.
+
+Error 71 means the drive found a problem such as a shared cluster, a
+loop in a live chain, a file size inconsistent with its chain or an
+invalid parent link. Mismatched FAT copies cause error 74. In these
+cases validation stops before writing. Use a PC to investigate. The
+command cannot reconstruct missing files or repair names. Interrupting
+a write can leave the two FAT copies out of sync.
+
+## 8. Formatting
 
 **Both format commands erase the disk.** Check the device number and
 the disk before proceeding. First select PC mode with `u0>m2`. A blank
 disk may return error 74. PC mode remains active so you can issue a
 full format command.
+
+**Quick format requires a disk already formatted as a supported PC
+720 KiB FAT12 volume.** It replaces the boot sector, both FATs and the
+root directory. It leaves the physical sector layout and data area
+unchanged. It cannot convert a Commodore disk or prepare a blank disk.
+Use full format for those disks.
 
 | Command on channel 15 | When to use it |
 |---|---|
@@ -313,7 +367,7 @@ the disk with `load"$",8` and `list`. In VICE, use a disposable copy
 of a raw IMG file exactly 737,280 bytes long and an emulator build
 with 1581 PC 720 KiB support.
 
-## 8. Troubleshooting
+## 9. Troubleshooting
 
 C64 BASIC V2 requires a running program for `input#`. Typing it directly
 at the `ready.` prompt produces `?illegal direct error`. Add these lines
@@ -335,7 +389,7 @@ already open.
 | 50 | Position outside the file. Check the length and open mode. |
 | 62 | File or directory missing. Check the current directory, extension and shortcut. |
 | 63 | Name already in use. Choose another name or use `@0:` to replace the file deliberately. |
-| 64 | P cannot position this channel. Open a regular file in mode `r` or `a`. |
+| 64 | P cannot position this channel. Open a regular file in mode `r`, `a` or `m`. |
 | 70 | Check the channel number and close unused files. |
 | 71 | For `rd:`, check that the directory is empty. Otherwise check the disk on a PC. |
 | 72 | Check for free clusters and space in the directory. |
@@ -368,3 +422,22 @@ from the project root. FAT12 is disabled by default.
 The ROM image is 32 KiB. To use your own JiffyDOS ROM, add the target
 `jiffy` after `make`. See the [README](README.md#optional-pc-floppy-mode)
 for setup instructions and VICE requirements.
+
+## Source code and references
+
+- [TIB DD-001 for the C64 by ytmytm](https://github.com/ytmytm/TIB-001-Cart)
+  was an earlier reference for 720 KiB disk access. Its `src/`
+  directory contains firmware for the original controller and its clone.
+- [1581 FAT12 ROM source](fat12.asm) implements the commands described
+  in this manual. The [VICE tests](tests/fat12.py) show how to check
+  the resulting disk images with Linux tools.
+- [Commodore 1581 DOS source](https://github.com/mist64/cbmsrc/tree/master/DOS_1581)
+  and [All About Your 1581](https://www.the-dreams.de/aay81/INDEX.HTM)
+  document the original drive routines and ROM layout.
+- [Linux FAT code](https://github.com/torvalds/linux/blob/master/fs/fat/fatent.c)
+  and [FatFs](https://github.com/zephyrproject-rtos/fatfs/blob/master/ff.c)
+  show how to read and update packed 12-bit FAT entries, including entries
+  that span two sectors.
+- [sd2iec firmware sources](https://www.sd2iec.de/) provide a reference
+  for directory commands, file modes and positioning. For the difference
+  in mode `m`, see [section 5](#5-data-files).

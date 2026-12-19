@@ -99,7 +99,9 @@ for a local JiffyDOS image. There is no RAM detection. The 16 KiB version
 requires `CACHE=directory`. The two-sided controller patches assume the
 Commodore layout and are excluded from PC builds.
 
-The drive starts in CBM DOS. Close data files before switching modes.
+The drive starts in CBM DOS. Close data files and insert the target disk
+before switching modes. Both commands automatically initialize the disk
+in the selected mode.
 For a first test, use a copy of a standard PC DD 720 KiB FAT12 disk.
 
 ```basic
@@ -113,16 +115,17 @@ LOAD"DEMO.PRG",8,1
 | Command | Operation |
 |---|---|
 | `U0>M2` or `I` while in PC mode | Mount the disk at its root and check both FATs |
-| `CD:NAME` | Enter a subdirectory by its displayed name or DOS alias |
-| `CD:..` or `CD←` | Go to the parent (left-arrow character $5F) |
-| `CD:/` | Return to the root |
+| `CD:NAME` or `CD/NAME` | Enter a subdirectory by its displayed name or DOS alias |
+| `CD:..`, `CD←` or `CD:←` | Go to the parent (left-arrow character $5F) |
+| `CD:/` or `CD/` | Return to the root |
 | `MD:NAME` | Create a subdirectory |
 | `RD:NAME` | Remove an empty subdirectory. A nonempty one returns error 71 |
+| `V` or `V0` | Check the entire directory tree and reclaim orphan clusters in both FAT copies |
 | `N0:LABEL` | Quick format an existing valid PC volume |
 | `N0:LABEL,ID` | Format and verify all tracks, then create FAT12. ID is two characters |
 | `R:NEW.PRG=OLD.PRG` | Rename a file within the current directory |
 | `S:OLD.PRG` | Delete one file |
-| `U0>M0` | Restore CBM DOS and invalidate both caches |
+| `U0>M0` | Restore CBM DOS, invalidate both caches and run native I |
 
 #### Files and sequential channels
 
@@ -155,7 +158,9 @@ never adds, removes or checks an extension. The listing shows PRG for
 Data passes through unchanged, including PETSCII and carriage returns.
 Use R for reading. W creates a file and returns 63 if it already exists.
 Only `@0:NAME,W` replaces an existing file. A opens an existing writable
-file at EOF without truncation. It shares the single writer slot with W.
+file at EOF without truncation. M starts the same update channel at byte
+zero. Both modes allow interleaved reads and writes, and share the single
+writer slot with W. On sd2iec, M for ordinary FAT files is read-only.
 Opening with W and closing immediately creates a zero-byte file. IEC
 attaches EOI to a byte, so the drive sends one NUL with EOI for an empty
 stream. On C64 BASIC,
@@ -192,29 +197,32 @@ For names longer than 16 characters, the drive shows the first 14 characters
 and a two-character suffix. For example, `ABCDEFGHIJKLMNOP-one.txt` and
 `ABCDEFGHIJKLMNOP-two.txt` can appear as `ABCDEFGHIJKLMN#1` and
 `ABCDEFGHIJKLMN#2`. The first 35 shortened names in directory order share
-a counter from `#1` through `#9`, then `#A` through `#Z`. Further entries use
-11 characters plus `#` and the four-digit hex position of the short entry.
+a counter from `#1` through `#9`, then `#A` through `#Z`. Further entries
+use 13 characters and a suffix from `#10` to `#ZZ` in base 36. Beyond
+1,295 shortened names, the drive displays the DOS alias.
 The counter restarts in each directory. **List again after directory
 changes** because adding, deleting or renaming an entry can renumber a
 shortcut. The DOS 8.3 alias also works for exact lookup.
 
-Positions 12 and 15 in a new 16-character name reserve `#` for these
+Positions 14 and 15 in a new 16-character name reserve `#` for these
 suffixes. Unsupported characters in PC names are represented by underscores
 and trigger shortening. Reading and updating data preserve the original
 long name on disk. Wildcards match DOS aliases.
 
 #### Byte positioning and updates
 
-In PC mode, send five binary bytes on channel 15. The first is ASCII
-`P` ($50), followed by the secondary address (0–14 or $60–$6E), then
-the absolute 24-bit byte offset, least significant byte first. A trailing
-carriage return is optional. The first byte is at offset 0. For a PRG,
+In PC mode, send `P` ($50) on channel 15, followed by the secondary
+address (0–14 or $60–$6E) and one to four bytes of absolute offset,
+least significant byte first. Missing high bytes are zero. Use a final
+semicolon to suppress CR. Three- and four-byte offsets also accept a
+trailing CR. A final fourth byte of $0D is treated as the legacy CR.
+The first byte is at offset 0. For a PRG,
 offsets 0 and 1 address the two load-address bytes.
 
 ```basic
 10 OPEN15,8,15,"U0>M2"
 20 OPEN7,8,2,"DATA.PRG,S,R"
-30 PRINT#15,"P"CHR$(2)CHR$(0)CHR$(4)CHR$(0)
+30 PRINT#15,"P"CHR$(2)CHR$(0)CHR$(4);
 40 INPUT#15,E,M$,T,S
 50 IF E=0 THEN GET#7,A$:PRINT ASC(A$+CHR$(0))
 60 CLOSE7:CLOSE15
@@ -222,7 +230,7 @@ offsets 0 and 1 address the two load-address bytes.
 
 This positions secondary address 2 (logical file 7) at offset 1024.
 The next read returns that byte. Seeking works after EOI. R requires a
-position strictly below EOF. A allows EOF too. Positions outside those
+position strictly below EOF. A and M allow EOF too. Positions outside those
 bounds return 50 and leave the cursor unchanged. A closed channel returns
 70. W and directory channels return 64. Native CBM DOS retains its REL
 semantics. PC mode does not implement REL records.
@@ -257,14 +265,31 @@ The drive has no real-time clock. In PC mode, the ROM uses the fixed
 local time **2026-12-19 12:00:00** for new files, directories and volume
 labels. Writes to existing files preserve the original creation timestamp
 and set the modification time and access date at CLOSE, even for an
-overwrite that keeps the file size. Reading (including through A) and
+overwrite that keeps the file size. Reading (including through A or M) and
 renaming preserve existing timestamps. FAT stores only a date for access.
 The constants `fixedDate` and `fixedTime` are in [fat12.asm](fat12.asm).
+
+#### Validation
+
+Close all streams before issuing `V`. It remounts the disk, compares both
+FAT copies and marks reachable clusters in a 90-byte bitmap at $1F00 in
+the idle writer buffer. To avoid recursion it follows checked parent
+links and rescans the parent directory after each descent. Cross-links,
+invalid live chains and invalid dot entries abort the scan with error 71
+before any write. Unequal FAT copies prevent mounting with error 74.
+
+Only after a successful scan does the drive free unreachable allocations,
+including orphan cycles, preserving $FF0–$FF7 markers. It writes both
+FAT copies if anything changed. It leaves directory entries and data
+sectors untouched. Back up the disk before validation. Recover any lost
+files on a PC first.
 
 #### Formatting and write safety
 
 **Both N commands erase files. Use a disposable disk.** Quick format
-rewrites the boot sector, both FATs and the root directory. A full format
+requires an existing, valid PC 720 KiB FAT12 disk. It rewrites the boot
+sector, both FATs and the root directory, leaving sector formatting and
+the data area untouched. Use full format for blank or CBM disks. A full format
 also issues the 1581 FORMATDK job with nine sectors per side and PC head
 IDs. Use a label of 1–11 upper-case letters or digits. An unformatted disk
 can return 74 on `U0>M2`. PC mode stays selected so the explicit command
@@ -293,11 +318,13 @@ PC code segment is as follows. This excludes separate gaps elsewhere in ROM.
 
 | ROM | 8 KiB RAM | 16 KiB RAM |
 |---|---:|---:|
-| 318045-02 | 1439 bytes | 1353 bytes |
-| JiffyDOS | 172 bytes | 86 bytes |
+| 318045-02 | 1299 bytes | 1213 bytes |
+| JiffyDOS | 118 bytes | 32 bytes |
 
-The JiffyDOS builds also use $DDF0–$DF53 for the directory heading and
-case conversion, leaving another 172 bytes before $E000.
+All four builds place validation routines in three ROM gaps at
+$C765–$C7C9, $CC02–$CCDA and $DC38–$DCE1 (488 bytes in total).
+The JiffyDOS builds also use $DDF0–$DFA9 for directory, character
+conversion and positioning routines, leaving another 86 bytes before $E000.
 
 The packed FAT entry arithmetic was checked against
 [Linux fatent.c](https://github.com/torvalds/linux/blob/master/fs/fat/fatent.c)
@@ -461,7 +488,14 @@ In local x64sc tests, both RAM sizes passed on 318045-02 and JiffyDOS
 using the standard C64 KERNAL. Checks covered directory traversal, OPEN,
 repeated fragmented LOAD, SAVE, rename, scratch, disk change, CBM mode
 restoration, rejection of a mismatched FAT, extraction by mtools and
-`fsck.fat -n`. The [BASIC regression](tests/fat12.bas) covers sequential
+`fsck.fat -n`. The validation test checks the repaired image byte for byte,
+including a lost chain across a FAT sector boundary, an orphan cycle and
+a bad cluster marker. It also checks that cross-linked files, an invalid
+parent link, a live directory loop and unequal FATs leave the images
+unchanged. A separate 8 KiB stock test recovered a lost cluster on a disk
+with 36 nested directories and a multi-cluster directory containing VFAT
+names. The repaired disk matched the original image byte for byte.
+The [BASIC regression](tests/fat12.bas) covers sequential
 I/O, concurrent channels, empty files, replacement, append, MD, RD and
 quick format. It also seeks in a fragmented 70000-byte PRG opened with
 `,S,R`, checks that a second reader keeps its position, rewinds after EOI
