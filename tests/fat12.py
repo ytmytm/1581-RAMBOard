@@ -95,6 +95,30 @@ run(src/"c1541", "-format", "bench,81", "d81", cbm, "-write", payload, "payload"
 second = work/"second.d81"
 run(src/"c1541", "-format", "other,81", "d81", second, "-write", payload, "alternate")
 
+# Leave a single free cluster. KEEP must survive a failed replacement.
+almost = work/"almost.img"
+disk(almost)
+padding.write_bytes(bytes([0x55]) * (710*1024))
+run("mcopy", "-i", almost, padding, "::PAD")
+padding.write_bytes(bytes([0xaa]) * 1024)
+run("mcopy", "-i", almost, padding, "::KEEP")
+
+# Leave two slots in the root. A subdirectory can grow if a cluster is free.
+slots = work/"slots.img"
+disk(slots)
+empty = work/"empty"
+empty.mkdir()
+files = [empty/f"F{i:03}" for i in range(109)]
+for path in files:
+    path.touch()
+run("mcopy", "-i", slots, *files, "::")
+for fixture, used in [(almost, 30), (slots, 29)]:
+    run("mmd", "-i", fixture, "::SUB")
+    # Dot entries occupy the other two slots in a new 1 KiB directory.
+    run("mcopy", "-i", fixture, *files[:used], "::SUB/")
+for name in ("full", "slots"):
+    run("petcat", "-w2", "-o", work/(name+".prg"), "--", f"tests/fat12-{name}.bas")
+
 for ram in (0, 1):
     out = work/str(ram)
     run("make", target, "PATCHES=1", "FAT12=1", "CACHE=directory", f"RAMBOARD={ram}", f"OUT={out}")
@@ -252,11 +276,11 @@ for ram in (0, 1):
     run("fsck.fat", "-n", repair)
     print("V and V0 OK", flush=True)
 
-    def run_basic(label, basic):
+    def run_basic(label, basic, fixture=other):
         seq = out/label
         seq.mkdir()
         image = seq/"channels.img"
-        shutil.copyfile(other, image)
+        shutil.copyfile(fixture, image)
         end = 2047 + basic.stat().st_size
         (seq/"commands").write_text(f'''load "{basic}" 0
 > 002d {end%256:02x} {end//256:02x}
@@ -278,6 +302,50 @@ quit
         emulate(seq, image)
         results = (seq/"results").read_bytes()
         return seq, image, results
+
+    seq, image, results = run_basic("full", work/"full.prg", almost)
+    # Replacement runs out on byte 1025. LAST then fits exactly, but
+    # append, new writes, SAVE, MD and growing a full subdirectory fail.
+    assert results[:14] == bytes([0, 72, 0, 72, 72, 72, 72, 72, 0, 72, 0, 0, 1, 0]), results
+    # M can overwrite on a full disk. After scratch, SAVE and both forms
+    # of VERIFY succeed. Changing a REM byte must trigger BASIC error $1c.
+    assert results[16:18] == bytes([1, ord("X")]), results
+    assert re.search(rb"\.C:a437 .*X:1C ", (seq/"monitor.log").read_bytes())
+    assert b"\0\0BLOCKS FREE." in (seq/"listing").read_bytes()
+    run("fsck.fat", "-n", image)
+    raw = image.read_bytes()
+    expected = bytearray(almost.read_bytes())
+    set_cluster(expected, 714, 0xfff)
+    # Both FATs, all original entries and all previously allocated data.
+    assert raw[:7*512+3*32] == expected[:7*512+3*32]
+    assert raw[14*512:-1024] == expected[14*512:-1024]
+    # OPEN publishes an empty VFAT file before the first data write.
+    assert subprocess.check_output(["mdir", "-i", image, "-b", "::"]).splitlines() == [
+        b"::/PAD", b"::/KEEP", b"::/SUB/", b"::/check.prg", b"::/Long File.txt"]
+    for filename, data in [("check.prg", (work/"full.prg").read_bytes()), ("Long File.txt", b"")]:
+        run("mcopy", "-i", image, "::"+filename, seq/filename)
+        assert (seq/filename).read_bytes() == data
+    print("Full volume and BASIC VERIFY OK", flush=True)
+
+    seq, image, results = run_basic("slots", work/"slots.prg", slots)
+    # Three slots needed with two left, no free slot, failed rename,
+    # two needed with one left, then two free but nonadjacent slots.
+    assert results[:17] == bytes([0, 72, 0, 72, 72, 1, 0, 72, 0, 1, 1, 72, 1, 0, 0, 0, 0]), results
+    assert b"exec a437)" not in (seq/"monitor.log").read_bytes()
+    run("fsck.fat", "-n", image)
+    raw = image.read_bytes()
+    assert raw[512:2048] == raw[2048:3584]
+    untouched = slice(7*512+3*32, 7*512+110*32)
+    assert raw[untouched] == slots.read_bytes()[untouched]
+    # The same 14-character name fits after freeing adjacent entries in
+    # the root, and across a cluster boundary when SUB grows.
+    for prefix, data in [("", b"B"), ("SUB/", b"C")]:
+        run("mcopy", "-i", image, "::"+prefix+"long name1.txt", seq/"export")
+        assert (seq/"export").read_bytes() == data
+        (seq/"export").unlink()
+    listing = subprocess.check_output(["mdir", "-i", image, "-b", "::"]).splitlines()
+    assert len(listing) == 110 and listing[-2:] == [b"::/one", b"::/two"]
+    print("Full root, VFAT slots and subdirectory growth OK", flush=True)
 
     seq, image, results = run_basic("update", update)
     assert results[:11] == bytes([seek_data[1023], seek_data[1027]]) + b"XB!ABAB@M", results
