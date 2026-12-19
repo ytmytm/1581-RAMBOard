@@ -125,6 +125,9 @@ for name in ("full", "slots", "quick"):
 for ram in (0, 1):
     out = work/str(ram)
     run("make", target, "PATCHES=1", "FAT12=1", "CACHE=directory", f"RAMBOARD={ram}", f"OUT={out}")
+    # Covert Bitops Loader 3.06 probes these bytes in CBM mode.
+    firmware = (out/rom).read_bytes()
+    assert firmware[0xfea0-0x8000] == 0xff and firmware[0xa6e9-0x8000] == 0x38
     image = out/"pc.img"
     shutil.copyfile(base, image)
     mon = [f'load "{work}/bench.prg" 0', "break c003", "break c025", "break 8:807c"]

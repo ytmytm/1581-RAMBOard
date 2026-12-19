@@ -320,8 +320,15 @@ PC code segment is as follows. This excludes separate gaps elsewhere in ROM.
 
 | ROM | 8 KiB RAM | 16 KiB RAM |
 |---|---:|---:|
-| 318045-02 | 1267 bytes | 1181 bytes |
-| JiffyDOS | 86 bytes | 0 bytes |
+| 318045-02 | 1181 bytes | 1095 bytes |
+| JiffyDOS | 1 byte | 7 bytes |
+
+[Covert Bitops Loader 3.06](https://github.com/cadaver/c64loader/tree/v3)
+reads $FEA0 and $A6E9 to identify the 1581 in CBM mode. Both must retain
+their original values ($FF and $38). The 16 KiB JiffyDOS VFAT writer
+branches over $FEA0. The other builds stop before it, leaving a separate
+95-byte gap at $FEA1–$FEFF on 318045-02 or 94 bytes at $FEA1–$FEFE on
+8 KiB JiffyDOS.
 
 All four builds place validation routines in three ROM gaps at
 $C765–$C7C9, $CC02–$CCDA and $DC38–$DCE1 (488 bytes in total).
@@ -547,6 +554,58 @@ git -C vice apply ../vice-1581-ram-expansion.patch
 git -C vice apply ../vice-1581-pc720.patch
 make vice-build
 ```
+
+### CBM mode compatibility
+
+Local PAL true-drive tests used D81 images with both 318045-02 and
+JiffyDOS, each with 8 and 16 KiB of drive RAM. For each combination
+we compared the original ROM with patches built with FAT12 disabled
+and enabled. All 12 configurations passed directory reads, repeated
+LOAD, SAVE and readback, SCRATCH, disk change, partition selection
+and initialization. The tests allowed about 1.5 seconds of emulated
+time between ejecting and inserting a disk.
+
+All seven loader tests passed in each configuration (84 runs). Each
+loaded its payload at least twice and checked every copy byte for byte.
+
+* C64 Covert Bitops 3.06 used fast mode for both the uncompressed
+  and Exomizer 3 examples.
+* Krill v194 on C64, native C128 and Plus/4 handled a missing file
+  between the two successful loads.
+* The Parobek Plus/4 cartridge selected Covert on 318045-02 and
+  SJL264 on JiffyDOS, as confirmed by execution traces.
+* [Siz's I/O library v4](https://github.com/iszell/siziolib/tree/59147cc)
+  ran its Plus/4 demo from `testdisk.d81`. The monitor confirmed execution
+  of the 1581 serial 1-bit loader at drive address $0500. Two passes
+  through B1 (raw) and E1 (Exomizer) each produced the original 8000-byte
+  bitmap at $2000–$3F3F.
+
+These results cover CBM disks only. GEOS 64 also reached the DeskTop
+main loop in all 12 configurations with identical screenshots and driver
+dumps. This boot test used a temporary correction to the GEOS 1581
+driver because the original build also stalled with an unmodified drive ROM.
+
+We also booted four original D81 releases on an unexpanded PAL Plus/4
+with KERNAL 318004-05 and a single 1581 at device 8. The Plus/4 kept
+its stock KERNAL even with JiffyDOS in the drive. These were the IEC
+releases of Alpharay and Pets Rescue and the TED images from the
+`plus4/sd2iec` directory of the Lykia release, without TCBM2SD patches.
+
+| D81 | Completed loader transfers checked per ROM/RAM configuration | Data sectors |
+|---|---:|---:|
+| Alpharay | 8 through CF | 120 |
+| Pets Rescue | 7 through GK | 190 |
+| Lykia, disk 1 | 11 through AM | 265 |
+| Lykia Prologue | 15 through CF | 315 |
+
+All four started the same drive code at $0500. The VICE monitor traced
+the two filename bytes at $0508 and $050D, captured $0700–$07FF at
+$056F after each data sector read and counted completed transfers at
+$05C1. We checked each buffer against the sector chain in the source
+D81. These tests cover startup and subsequent loading during the intro
+or menu, without testing gameplay, saves or later disks.
+
+### PC mode tests
 
 For PC images, build both `x64sc` and `x128`, then run `make test-fat12`
 with dosfstools, mtools and `petcat` on PATH.

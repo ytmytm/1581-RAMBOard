@@ -25,9 +25,15 @@
     jsr pcGet
 .pc = $e1f8 "JiffyDOS LISTEN"
     jsr jiffyPut
+// Keep $FEA0 at $FF for Covert Bitops Loader 3.06. Only the JiffyDOS
+// RAMBOard build needs to skip over it in writeLong.
+#if RAMBOARD
 .segment PC [start=$e446, max=$fefe]
 #else
-.segment PC [start=$ddf0, max=$feff]
+.segment PC [start=$e446, max=$fe9f]
+#endif
+#else
+.segment PC [start=$ddf0, max=$fe9f]
 #endif
 .const mode = $02c8
 .const ptr = $40
@@ -3232,23 +3238,29 @@ writeLong:
     sta (ptr),y
     ldy #26
     sta (ptr),y
+#if ROM1581_JIFFYDOS && RAMBOARD
+    bne !+              // LDY #26 cleared Z. Keep A = 0 for byte 27.
+    .if (* > $fea0) .error "VFAT overlaps the 1581 identification byte"
+    .fill $fea1-*, $ff
+!:
+#endif
     iny
     sta (ptr),y
     ldy #13
     lda checksum
     sta (ptr),y
-    lda #0
-    sta cursor
-    ldx ordinal
-    dex
-    beq !+
-    ldx #13
-!:
-    stx extension
+    ldx #0
 !char:
-    ldx cursor
+    stx cursor
     ldy lfnOffsets,x
-    ldx extension
+    lda ordinal
+    cmp #1
+    beq !+
+    txa
+    clc
+    adc #13             // Second slot holds characters 14 through 16.
+    tax
+!:
     cpx longLen
     beq !nul+
     bcs !fill+
@@ -3273,10 +3285,9 @@ writeLong:
 !high:
     sta (ptr),y
 !next:
-    inc extension
-    inc cursor
-    lda cursor
-    cmp #13
+    ldx cursor
+    inx
+    cpx #13
     bcc !char-
     jsr writeBuf
     dec ordinal
