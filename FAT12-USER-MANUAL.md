@@ -1,7 +1,7 @@
 # Commodore 1581 FAT12 User Manual
 
 Use a 3½-inch double-density (DD) 720 KiB floppy to exchange files between
-your Commodore 64 and a PC. Once you select PC mode, the drive handles
+your Commodore 64 or 128 and a PC. Once you select PC mode, the drive handles
 FAT12 and you can use the usual Commodore BASIC commands.
 
 **Start with a copy of your disk.** Write support is experimental. The ROM
@@ -188,13 +188,27 @@ After `save`, check channel 15 for write errors. Then use `verify` before
 editing the program. The C64 compares the bytes without replacing the
 program in memory. A mismatch produces `?verify error` on the computer.
 
-A PRG copied from a PC should start with a two-byte load address, low
-byte first. Changing a file's extension to .PRG does not create a C64
-program.
+A PRG copied from a PC must start with a two-byte load address, low
+byte first, followed by at least one data byte. The drive rejects shorter
+files on the LOAD channel (secondary address 0) with error 62. Use a
+data channel such as 2 to read files of any size.
 
 When you use `@0:`, the drive releases the old clusters only after
 writing the new directory entry. You need enough free space for **the
 entire new file**. Close any channels reading the old file first.
+
+### Native C128 mode
+
+Use the same commands in BASIC 7.0. Close data files before `load` or
+`verify`. The C128 automatically requests burst transfer for program
+files. The drive looks up the file in the current FAT12 directory and
+transfers it in Commodore blocks. `load"$",8` uses the ordinary
+directory channel.
+
+Programs that issue raw burst commands access physical sectors directly.
+Close all files first. A subsequent file operation reopens the volume at
+the root. Raw writes bypass FAT12 checks and can damage the filesystem.
+Use `n0:label,id` for a full PC format.
 
 ## 5. Data files
 
@@ -343,18 +357,26 @@ a write can leave the two FAT copies out of sync.
 
 **Both format commands erase the disk.** Check the device number and
 the disk before proceeding. First select PC mode with `u0>m2`. A blank
-disk may return error 74. PC mode remains active so you can issue a
-full format command.
+disk may return a read error or error 75. PC mode remains active even
+when the drive cannot mount the disk.
 
-**Quick format requires a disk already formatted as a supported PC
-720 KiB FAT12 volume.** It replaces the boot sector, both FATs and the
-root directory. It leaves the physical sector layout and data area
-unchanged. It cannot convert a Commodore disk or prepare a blank disk.
-Use full format for those disks.
+**Quick format requires a PC 720 KiB disk with a readable boot sector
+and matching FAT12 layout parameters (BPB).** The drive checks these
+parameters again before writing. A native 1581 disk normally gives
+error 75. If the controller cannot read the sector header, it can report
+error 20 first. Both errors stop quick format before it changes the disk.
+
+If `u0>m2` reports error 74 because the FAT copies disagree or their
+headers are damaged, you can still issue `n0:archive` to reuse the disk.
+Quick format replaces the boot sector, both FATs and the root directory
+without relying on the old FATs or directory. It leaves the physical
+sector layout and data area unchanged, but all files become inaccessible.
+Recover any files you need on a PC first. Use full format for a blank
+disk, a Commodore disk or a disk with an incompatible BPB.
 
 | Command on channel 15 | When to use it |
 |---|---|
-| `n0:archive` | Quick format a valid 720 KiB PC disk. Rebuild the boot sector, both FATs and the root directory. |
+| `n0:archive` | Quick format a 720 KiB PC disk with a compatible BPB, even if the FATs are damaged. |
 | `n0:archive,81` | Format and verify all tracks, then create FAT12. Supply a two-character ID after the comma. |
 
 Use a label of 1–11 English letters or digits. The drive converts it to
@@ -390,6 +412,7 @@ already open.
 |---|---|
 | 00 | Operation completed successfully. |
 | 01 | Result of a scratch command (`s:`). |
+| 20 | The drive could not read a sector. Check the medium and disk format. |
 | 26 | Check write protection, file attributes and the VFAT entry. |
 | 30 / 33 | Check command syntax, name length and allowed characters. |
 | 50 | Position outside the file. Check the length and open mode. |
@@ -399,7 +422,8 @@ already open.
 | 70 | Check the channel number and close unused files. |
 | 71 | For `rd:`, check that the directory is empty. Otherwise check the disk on a PC. |
 | 72 | Check for free clusters and space in the directory. |
-| 74 | Check that the disk is present, uses the 720 KiB format and has matching FAT copies. |
+| 74 | Check that the disk is present and ready. Check the FAT header and both copies of the FAT on a PC. |
+| 75 | FORMAT ERROR. The boot sector was readable but its parameters do not match the supported 720 KiB FAT12 layout. |
 
 The drive code on channel 15 and the BASIC variable `st` have different
 meanings. For example, `st=64` after reading signals the end of the

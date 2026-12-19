@@ -157,7 +157,7 @@ initStreams:
     sta kind
     rts
 pcCommand:
-    jsr $a862
+    jsr burstReset
     lda mode
     bne !pc+
     lda $53
@@ -180,15 +180,20 @@ pcCommand:
     // OPEN of a name beginning with P must still reach the name parser.
     lda mode
     beq !+
-    lda cmd
-    cmp #$50
-    bne !+
     lda $53
     and #15
     cmp #15
     bne !+
+    lda cmd
+    cmp #$50
+    bne !user+
     jmp seekPC
+!user:
+    cmp #$55
+    bne !+
+    jmp burstCommand
 !:
+textCommand:
     ldx $cd
     cpx #42
     bcc !+
@@ -260,9 +265,9 @@ leave:
     lda mode
     beq !+
     jsr checkClosed
+    jsr resetCache
     lda #0
     sta mode
-    jsr resetCache
     lda #1
     sta $25
 !:
@@ -282,8 +287,8 @@ checkClosed:
     rts
 busy:
     lda #$70
-    jmp $807c
-resetCache:
+    jmp burstError
+discardCache:
     lda #$80
     sta $95
     lda #0
@@ -315,7 +320,7 @@ prepareGeometry:
     lda #0
     sta $25
     rts
-mount:
+checkBPB:
     jsr prepareGeometry
     :wordSet(lba,0)
     jsr readBuf
@@ -323,9 +328,12 @@ mount:
 !b:
     lda buf+11,x
     cmp geometry,x
-    bne badDisk
+    bne badFormat
     dex
     bpl !b-
+    rts
+mount:
+    jsr checkBPB
     lda #>fat
     sta page
 !f:
@@ -377,6 +385,9 @@ verifyMirror:
     cmp #$0c
     bne !sector-
     rts
+badFormat:
+    lda #$75
+    jmp fail
 geometry:
     .word 512
     .byte 2,1,0,2
@@ -507,7 +518,7 @@ fail:
     jsr dropStreams
 !keep:
     pla
-    jmp $807c
+    jmp burstError
 
 // FAT12: byte offset n + floor(n/2). The whole table is contiguous,
 // including entries 341 and 682 that straddle a sector boundary.
@@ -1178,6 +1189,8 @@ pcOpen:
     lda access
     cmp #$52
     beq !+
+    bit mode
+    bmi noSlot
     lda slots+writerSlot
     bpl noSlot
     jmp create
@@ -1219,7 +1232,7 @@ noSlot:
     ora remaining
     ora remaining+1
     bne !+
-    jsr validateChain
+    jsr validateLoad
     // IEC EOI accompanies a byte. A NUL sentinel gives GET# "" and ST=64.
     lda #0
     sta buf
@@ -1227,7 +1240,7 @@ noSlot:
     lda #1
     jmp openRead
 !:
-    jsr validateChain
+    jsr validateLoad
     :wordCopy(record+26,cluster)
     jsr dataLba
     jsr readBuf
@@ -1253,6 +1266,10 @@ listing:
     lda #2
 openRead:
     sta kind
+    bit mode
+    bpl !+
+    jmp burstData
+!:
     ldx #writerSlot-1
 !slot:
     lda slots,x
@@ -2519,7 +2536,7 @@ formatSide:
     jmp $cfe3
 
 // N[0]:LABEL,ID runs the ROM's verified FORMATDK job. Without the ID,
-// require a mounted PC volume and replace only the filesystem.
+// require a compatible BPB and replace only the filesystem.
 formatPC:
     jsr checkClosed
     ldx #1
@@ -2575,7 +2592,8 @@ formatPC:
 !:
     lda cmd,x
     bne !full+
-    jsr beginPC
+    // Always re-read the BPB. The old FATs may be damaged.
+    jsr checkBPB
     lda #$38
     sta formatId
     lda #$31
@@ -2605,8 +2623,8 @@ formatPC:
     lda #$f5
     sta $9b           // Normal verification compares against the controller cache.
     jsr resetCache
-    inc mounted
 !filesystem:
+    inc mounted       // Enable media-change checks during filesystem writes.
     jsr clearSector
     ldx #10
 !:
@@ -3555,7 +3573,7 @@ vScan:
     :wordCopy(cwd,child)
     jsr checkDots
     jmp vScan
-.if (* > $cd00) .error "FAT12 tree walk exceeds free ROM"
+.if (* > $ccdb) .error "FAT12 tree walk exceeds free ROM"
 
 .pc = $dc38 "FAT12 validate directory and chains"
 // Return via the verified .. link. Rescanning the parent by cluster
@@ -3624,7 +3642,7 @@ vBit:
     rts
 vMasks:
     .byte 1,2,4,8,16,32,64,128
-.if (* > $dd00) .error "FAT12 chain check exceeds free ROM"
+.if (* > $dce2) .error "FAT12 chain check exceeds free ROM"
 
 .pc = $c765 "FAT12 reclaim lost clusters"
 vSweep:
@@ -3667,4 +3685,197 @@ vSweep:
     jsr syncFat
 !done:
     jmp $804c
-.if (* > signatureStart) .error "FAT12 sweep overlaps ROM signature"
+.if (* > $c7ca) .error "FAT12 sweep overlaps ROM signature"
+
+// Native C128 LOAD uses U0 + $1f, not an ordinary IEC OPEN.
+// Keep binary U0 parameters intact (including a final $0d).
+.segment PCVectors
+.pc = $c5b3 "PC burst dispatch"
+burstCommand:
+    lda cmd+1
+    cmp #$30
+    bne !return+
+    ldx $cd
+    cpx #3
+    bcc !return+
+    lda cmd+2
+    and #31
+    cmp #31
+    beq !fast+
+    cmp #30
+    bne !raw+
+    jmp burstUtility
+!raw:
+    jmp rawBurst
+!return:
+    jmp textCommand
+!fast:
+    lda #8
+    bit $76
+    beq !slow+
+    lda $76
+    and #$fb
+    sta $76
+    jsr $acd4
+    lda #$81
+    sta mode
+    jsr checkClosed
+    jmp burstName
+!slow:
+    jmp $804c
+.if (* > $c600) .error "Burst dispatch too large"
+
+.pc = $c6dd "PC burst error"
+burstError:
+    bit mode
+    bpl !+
+    tax
+    jsr $b9fb          // Stock file-not-found handshake, return DOS status.
+    ldx #1
+    stx mode
+!:
+    jmp $807c
+// ATN may abort a burst handshake without returning to the sender.
+burstReset:
+    lda mode
+    bpl !+
+    jsr burstCleanup
+!:
+    jmp $a862
+.if (* > $c700) .error "Burst error too large"
+
+.pc = $c865 "PC burst fastload"
+burstName:
+    ldx $cd
+    cpx #42
+    bcc !+
+    jmp syntax
+!:
+    lda #0
+    sta cmd,x
+    sta $52
+    tax
+!:
+    lda cmd+3,x
+    sta cmd,x
+    inx
+    cmp #0
+    bne !-
+    jmp pcOpen
+
+// With all channels closed the writer buffer can hold a 254-byte
+// Commodore block. Finish reading it before starting the handshake.
+burstData:
+    lda #$88
+    sta ready
+    lda #0
+    sta active
+    lda #$80
+    sta $3c
+!block:
+    cli
+    lda #2
+    sta $38
+!byte:
+    jsr sendByte
+    ldy $38
+    lda value
+    sta writeData,y
+    lda ready
+    cmp #$80
+    beq !last+
+    inc $38
+    bne !byte-
+    sei
+    ldx #0
+    stx $3c
+    jsr $01fc
+    ldy #2
+!send:
+    ldx writeData,y
+    jsr $01fc
+    iny
+    bne !send-
+    beq !block-
+!last:
+    sei
+    sty writeData+1
+    jsr burstCleanup
+    lda #0
+    sta $7e
+    lda #>writeData
+    sta $7f
+    jmp $b990
+burstCleanup:
+    lda #0
+    sta kind
+    sta ready
+    lda #$ff
+    sta active
+    lda #1
+    sta mode
+    rts
+
+// SA 0 is LOAD, including a C128 retry over ordinary IEC. Both paths
+// need a load address and at least one data byte. A zero payload count
+// would wrap to 256 on burst. Data channels still accept empty files.
+validateLoad:
+    lda $52
+    ora remaining+1
+    ora remaining+2
+    bne !ok+
+    lda remaining
+    cmp #3
+    bcs !ok+
+    jmp missing
+!ok:
+    jmp validateChain
+.if (* > $c900) .error "Burst fastload too large"
+
+// Physical burst writes can return with the last track still dirty.
+// Commit it before a FAT remount or U0>M0 discards the controller cache.
+.pc = $ccdb "Flush raw burst writes"
+resetCache:
+    bit $87
+    bpl !+
+    jsr checkMediaPC
+    ldx #0
+    lda #$a2
+    jsr job
+!:
+    jmp discardCache
+.if (* > $cd00) .error "Burst writeback too large"
+
+// A raw job may overwrite DOS buffers. Require closed file channels
+// and force the next file operation to reload the BPB and both FATs.
+.pc = $dce2 "PC raw burst"
+rawBurst:
+    ldx #3
+!:
+    lda slots,x
+    bpl !busy+
+    dex
+    bpl !-
+    lda #0
+    sta mounted
+    jmp normalCommand
+!busy:
+    lda $76
+    and #$fb
+    sta $76
+    jmp $baf7          // Native burst error handshake (status $0b).
+.if (* > $dd00) .error "Raw burst exceeds free ROM"
+
+.pc = $c7ca "PC mode selection"
+burstUtility:
+    lda cmd+3
+    cmp #$4d
+    bne !other+
+    lda cmd+4
+    and #$fd
+    cmp #$30
+    bne !other+
+    jmp textCommand    // U0>M2 and U0>M0
+!other:
+    jmp normalCommand
+.if (* > signatureStart) .error "Burst utility overlaps signature"

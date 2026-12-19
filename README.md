@@ -121,7 +121,7 @@ LOAD"DEMO.PRG",8,1
 | `MD:NAME` | Create a subdirectory |
 | `RD:NAME` | Remove an empty subdirectory. A nonempty one returns error 71 |
 | `V` or `V0` | Check the entire directory tree and reclaim orphan clusters in both FAT copies |
-| `N0:LABEL` | Quick format an existing valid PC volume |
+| `N0:LABEL` | Quick format a PC disk with a supported 720 KiB BPB, even if the FATs are damaged |
 | `N0:LABEL,ID` | Format and verify all tracks, then create FAT12. ID is two characters |
 | `R:NEW.PRG=OLD.PRG` | Rename a file within the current directory |
 | `S:OLD.PRG` | Delete one file |
@@ -287,12 +287,14 @@ files on a PC first.
 #### Formatting and write safety
 
 **Both N commands erase files. Use a disposable disk.** Quick format
-requires an existing, valid PC 720 KiB FAT12 disk. It rewrites the boot
+checks the boot sector against the supported 720 KiB FAT12 BPB.
+It ignores the old FAT copies and directory. It rewrites the boot
 sector, both FATs and the root directory, leaving sector formatting and
 the data area untouched. Use full format for blank or CBM disks. A full format
 also issues the 1581 FORMATDK job with nine sectors per side and PC head
-IDs. Use a label of 1–11 upper-case letters or digits. An unformatted disk
-can return 74 on `U0>M2`. PC mode stays selected so the explicit command
+IDs. Use a label of 1–11 upper-case letters or digits. A readable boot
+sector with an incompatible BPB returns 75 (FORMAT ERROR). A controller
+read failure can return 20 first. PC mode stays selected so the explicit command
 `OPEN15,8,15,"N0:PCDISK,81":CLOSE15` can format it. For VICE, start with
 a 737280-byte IMG. D81 images use a different geometry.
 
@@ -318,8 +320,8 @@ PC code segment is as follows. This excludes separate gaps elsewhere in ROM.
 
 | ROM | 8 KiB RAM | 16 KiB RAM |
 |---|---:|---:|
-| 318045-02 | 1299 bytes | 1213 bytes |
-| JiffyDOS | 118 bytes | 32 bytes |
+| 318045-02 | 1270 bytes | 1184 bytes |
+| JiffyDOS | 89 bytes | 3 bytes |
 
 All four builds place validation routines in three ROM gaps at
 $C765–$C7C9, $CC02–$CCDA and $DC38–$DCE1 (488 bytes in total).
@@ -330,6 +332,24 @@ The packed FAT entry arithmetic was checked against
 [Linux fatent.c](https://github.com/torvalds/linux/blob/master/fs/fat/fatent.c)
 and [FatFs get_fat and put_fat](https://github.com/zephyrproject-rtos/fatfs/blob/master/ff.c).
 The tests exercise the split entries at clusters 341 and 682.
+
+#### C128 burst transfers
+
+The native C128 KERNAL sends `U0` followed by $1F and the filename.
+In PC mode the drive uses the FAT12 name parser and sector reader,
+assembles 254-byte blocks at $1E00 and uses the ROM handshake and final
+block routine. The first block includes the PRG load address. Close
+data channels first. The writer and fastloader share this buffer.
+Directory LOAD uses the regular IEC channel. CBM mode retains the original
+burst loader.
+
+Raw sector commands use the original burst routines. They require closed
+file channels and invalidate the FAT mount. Before remounting at the root
+or leaving PC mode, the drive flushes pending raw writes. In the 720 KiB
+test the status was $20 on the original ROM and $A0 after `U0>M2`.
+Bit 7 indicates a foreign format. Both responses reported 512-byte
+sectors and success. Use QUERY DISK FORMAT ($0A) to obtain the actual
+sector count before accessing nonstandard media.
 
 ### JiffyDOS 1581 ROM and patches
 
@@ -477,7 +497,8 @@ git -C vice apply ../vice-1581-pc720.patch
 make vice-build
 ```
 
-For PC images, run `make test-fat12` with dosfstools, mtools and `petcat` on PATH.
+For PC images, build both `x64sc` and `x128`, then run `make test-fat12`
+with dosfstools, mtools and `petcat` on PATH.
 The [test](tests/fat12.py) uses a temporary directory, prints its path and
 retains the VICE logs and disk copies. The PC patch maps raw images to the
 true-drive MFM emulator. Use true drive emulation, since VICE's virtual
@@ -520,6 +541,35 @@ The [directory test](tests/fat12-slots.bas) fills the root and checks
 VFAT names with too few or nonadjacent entries, failed rename and a
 subdirectory growing across a cluster boundary. Both tests read channel
 15 and check the resulting images with mtools and `fsck.fat -n`.
+
+The [quick format test](tests/fat12-quick.bas) swaps a mounted PC disk
+for a native D81 in PC mode. It checks error 75 and accepts error 20
+only when the controller actually reports a missing sector header.
+The monitor also simulates a missed
+disk change by restoring the mounted flag and clearing the change flag.
+Both disk images must remain byte-for-byte unchanged.
+Separate 720 KiB images have mismatched FATs or two zeroed FATs and a
+damaged root. The test expects mount error 74, then quick formats each
+image, remounts it, checks the rebuilt metadata and compares the entire
+data area with the original before running `fsck.fat -n`.
+
+The [C128 regression](tests/fat12_burst.py) uses a native
+[KERNAL client](tests/fat12-burst.asm) in x128. It compares CBM LOAD,
+QUERY DISK FORMAT, physical reads on both sides and a final-sector
+write against the original ROM. It checks the entire disk after a raw
+write followed immediately by a FAT12 LOAD. File tests include the
+254-byte boundary, a fragmented PRG in a subdirectory, VERIFY, wildcard
+lookup, missing and undersized files, recovery and the directory listing.
+Separate x128 runs on all four PC builds checked a 4096-byte payload
+using BASIC 7.0 `BANK 0:LOAD"OTHER.PRG",8,1` and a $9F burst request
+for the VFAT name `Test Long.seq`. The latter returned $1F, $04 and
+all six bytes of the file. The two bytes at the start of the first
+block are excluded from the count, as in the original loader.
+Changing only the last byte in RAM gave KERNAL status $50 on VERIFY
+in each build and left both memory and disk unchanged by the comparison.
+In a separate native D81 test, all four builds matched their original
+ROMs byte for byte on QUERY DISK FORMAT, physical reads from both sides,
+a physical write, DUMP TRACK CACHE and the final D81 image.
 
 A separate stock 8 KiB
 test read offset 499999 and checked errors 64 and 70.

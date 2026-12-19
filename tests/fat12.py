@@ -6,6 +6,8 @@ import subprocess
 import tempfile
 import sys
 
+from fat12_burst import check_burst
+
 work = Path(tempfile.mkdtemp(prefix="1581-fat12-"))
 print("Logs and disks:", work, flush=True)
 src = Path("vice/vice/src")
@@ -116,7 +118,7 @@ for fixture, used in [(almost, 30), (slots, 29)]:
     run("mmd", "-i", fixture, "::SUB")
     # Dot entries occupy the other two slots in a new 1 KiB directory.
     run("mcopy", "-i", fixture, *files[:used], "::SUB/")
-for name in ("full", "slots"):
+for name in ("full", "slots", "quick"):
     run("petcat", "-w2", "-o", work/(name+".prg"), "--", f"tests/fat12-{name}.bas")
 
 for ram in (0, 1):
@@ -188,6 +190,88 @@ for ram in (0, 1):
                             "-initbreak", "0xe5cd", "-moncommands", logdir/"commands", "-monlog",
                             "-monlogname", logdir/"monitor.log", "-limitcycles", "180000000"],
                            check=True, timeout=90, stdout=log, stderr=log)
+
+    # Swap a mounted PC volume for a native 1581 disk. Try quick format
+    # immediately, then repeat after a failed directory read.
+    # Finally simulate a missed disk change by restoring the mounted
+    # flag and clearing the change flag after the last failed command.
+    quick = out/"quick"
+    quick.mkdir()
+    native = quick/"native.d81"
+    shutil.copyfile(cbm, native)
+    pc = quick/"pc.img"
+    shutil.copyfile(base, pc)
+    program = work/"quick.prg"
+    end = 2047 + program.stat().st_size
+    symbols = (out/"rampatch.sym").read_text()
+    job_result = int(re.search(r"job=\$(\w+)", symbols)[1], 16) + 3
+    (quick/"commands").write_text(f'''load "{program}" 0
+> 002d {end%256:02x} {end//256:02x}
+> c003 ea 60
+delete
+break c003
+break a437
+trace exec 8:807c
+trace exec 8:{job_result:04x}
+trace exec 8:c65a
+trace exec 8:c733
+trace exec 8:c3e6
+> 0277 52 55 4e 0d
+> 00c6 04
+g
+attach "{native}" 8
+g c004
+attach "{pc}" 8
+g c004
+attach "{native}" 8
+g c004
+> 8:051c 01
+> 8:0025 00
+g c004
+bsave "{quick}/status" 0 c:4000 c:4005
+quit
+''')
+    emulate(quick, pc)
+    status = (quick/"status").read_bytes()
+    # The 10-sector D81 can also fail at the controller before the
+    # BPB is available. Require a real missing-header result for each 20.
+    log = (quick/"monitor.log").read_bytes()
+    assert status[:3:2] == bytes(2), status
+    errors = status[1:2] + status[3:]
+    assert 75 in errors and set(errors) <= {20, 75}, status
+    assert errors.count(20) == len(re.findall(rb"\.8:%04x .*A:02 " % job_result, log)), status
+    # No WD177x Write Sector or Write Track command, even on a retry.
+    assert not re.search(rb"exec (c65a|c733|c3e6)\)", log)
+    assert native.read_bytes() == cbm.read_bytes()
+    assert pc.read_bytes() == base.read_bytes()
+    print("Quick format rejected native 1581 disk OK", flush=True)
+
+    # A failed mount must still allow an explicit quick format when
+    # the BPB is intact. Test unequal FATs and identical invalid FATs.
+    damaged = bytearray(base.read_bytes())
+    damaged[512:7*512] = bytes(6*512)
+    damaged[7*512:14*512] = b"\xff" * (7*512)
+    for label, source in [("mirror", broken), ("headers", damaged)]:
+        fmt = out/label
+        fmt.mkdir()
+        disk_copy = fmt/"damaged.img"
+        disk_copy.write_bytes(source)
+        mon = [f'load "{work}/bench.prg" 0', "break c003", "trace exec 8:807c"]
+        call("U0>M2")
+        call("N0:RECOVER")
+        call("I")
+        (fmt/"commands").write_text("\n".join(mon + ["quit", ""]))
+        emulate(fmt, disk_copy)
+        log = (fmt/"monitor.log").read_bytes()
+        assert re.findall(rb"807c .*?A:(..)", log) == [b"74"], (label, log[-1200:])
+        raw = disk_copy.read_bytes()
+        assert raw[43:54] == b"RECOVER    "
+        assert raw[512:2048] == raw[2048:3584] == b"\xf9\xff\xff" + bytes(1533)
+        assert raw[7*512:7*512+12] == b"RECOVER    \x08"
+        assert not any(raw[7*512+32:14*512])
+        assert raw[14*512:] == source[14*512:]
+        run("fsck.fat", "-n", disk_copy)
+    print("Quick format rebuilt damaged FATs and root OK", flush=True)
 
     emulate(out, image)
     transcript = (out/"monitor.log").read_bytes()
@@ -412,6 +496,8 @@ quit
     assert image.read_bytes()[43:54] == b"QUICK      "
     print(target, "RAMBOARD", ram, "OK", flush=True)
 
+    check_burst(out, rom, ram, base, cbm, payload)
+
     if ram or target != "all":
         continue
     # A blank image has no valid BPB. Only an explicit N with ID formats it.
@@ -426,7 +512,7 @@ quit
     call("$", "c000", "formatted", 62)
     (fmt/"commands").write_text("\n".join(mon + ["quit", ""]))
     emulate(fmt, image)
-    assert (fmt/"monitor.log").read_bytes().count(b"A:74 ") == 2
+    assert (fmt/"monitor.log").read_bytes().count(b"A:75 ") == 2
     run("fsck.fat", "-n", image)
     raw = image.read_bytes()
     assert raw[43:54] == b"PCDISK     "
