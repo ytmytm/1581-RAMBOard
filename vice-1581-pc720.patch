@@ -1,0 +1,38 @@
+diff --git a/vice/src/diskimage/fsimage-probe.c b/vice/src/diskimage/fsimage-probe.c
+index a6ff483fdf..a36c914752 100644
+--- a/vice/src/diskimage/fsimage-probe.c
++++ b/vice/src/diskimage/fsimage-probe.c
+@@ -252,6 +252,15 @@ static int disk_image_check_for_d81(disk_image_t *image)
+
+     fsimage = image->media.fsimage;
+
++    /* Raw 720 KiB PC disk. The sector backend indexes 40 pages
++       per track, so 2880 pages occupy 72 backend tracks. */
++    if (archdep_file_size(fsimage->fd) == 737280) {
++        image->tracks = 72;
++        image->type = DISK_IMAGE_TYPE_D81;
++        image->max_half_tracks = MAX_TRACKS_1581 * 2;
++        return 1;
++    }
++
+     if (!(IS_D81_LEN(archdep_file_size(fsimage->fd)))) {
+         return 0;
+     }
+diff --git a/vice/src/drive/iec/fdd.c b/vice/src/drive/iec/fdd.c
+index 65970fe3a1..f5b114cf42 100644
+--- a/vice/src/drive/iec/fdd.c
++++ b/vice/src/drive/iec/fdd.c
+@@ -206,6 +206,13 @@ void fdd_image_attach(fd_drive_t *drv, struct disk_image_s *image)
+             drv->gap2 = 22;
+             drv->gap3 = 35;
+             drv->image_sectors = 40;
++            if (image->tracks == 72) {
++                drv->tracks = 80;
++                drv->sectors = 9;
++                drv->head_invert = 0;
++                drv->iso = 0;
++                drv->gap3 = 80;
++            }
+             break;
+     }
+     drv->raw.size = 25 * fdd_data_rates[drv->disk_rate];
