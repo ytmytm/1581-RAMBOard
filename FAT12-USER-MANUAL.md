@@ -226,9 +226,9 @@ Use `n0:label,id` for a full PC format.
 ### JiffyDOS LOAD speed on CBM and FAT12 disks
 
 On the C64, JiffyDOS sped up a repeated 4 KiB LOAD by **7.46–8.04×
-on CBM disks** and **3.75–4.14× on FAT12 disks**. The C64 JiffyDOS
-loader sends CBM data in blocks. The FAT12 version feeds the same
-transmitter one byte at a time. In native C128 mode the standard
+on CBM disks** and **6.34–7.59× on FAT12 disks**. The FAT12 fast
+loader sends up to 256 bytes at a time directly from the sector
+buffer. In native C128 mode the standard
 KERNAL already uses burst LOAD, so the extra gain was smaller.
 
 Each time below is in emulated PAL machine cycles. Speedup is the stock
@@ -236,10 +236,10 @@ time divided by the JiffyDOS time for the same disk format.
 
 | Computer | Drive RAM | CBM stock | CBM JiffyDOS | Speedup | FAT12 stock | FAT12 JiffyDOS | Speedup |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| C64 | 8 KiB | 8,326,252 | 1,036,018 | **8.04×** | 8,569,341 | 2,282,704 | **3.75×** |
-| C64 | 16 KiB | 7,727,449 | 1,036,494 | **7.46×** | 8,291,855 | 2,003,463 | **4.14×** |
-| C128 native | 8 KiB | 1,136,968 | 997,825 | **1.14×** | 1,683,964 | 1,588,746 | **1.06×** |
-| C128 native | 16 KiB | 1,131,929 | 1,021,122 | **1.11×** | 1,433,920 | 1,329,913 | **1.08×** |
+| C64 | 8 KiB | 8,326,252 | 1,036,018 | **8.04×** | 8,567,699 | 1,350,644 | **6.34×** |
+| C64 | 16 KiB | 7,727,449 | 1,036,494 | **7.46×** | 8,289,068 | 1,091,651 | **7.59×** |
+| C128 native | 8 KiB | 1,136,968 | 997,825 | **1.14×** | 1,683,819 | 1,588,742 | **1.06×** |
+| C128 native | 16 KiB | 1,131,929 | 1,021,122 | **1.11×** | 1,433,905 | 1,329,936 | **1.08×** |
 
 Stock pairs the standard computer KERNAL with a 318045-02-based drive
 ROM. JiffyDOS pairs a 6.01 computer KERNAL with a 6.0-based drive ROM.
@@ -254,6 +254,28 @@ its return. After one initial LOAD it takes the median of five more.
 Each time it clears the destination and checks all 4096 bytes at
 $4000–$4FFF. File size, disk layout and head position can change these
 results. These measurements cover repeated LOADs in VICE only.
+
+### JiffyDOS SAVE speed on CBM and FAT12 disks
+
+For a 4 KiB SAVE on FAT12, JiffyDOS was **1.78–1.80×** as fast as the
+stock pair on C64 and **1.27×** on native C128. The drive groups writes
+on the same side of a track when saving a program. Both ROM families
+use this optimization.
+
+| Computer | Drive RAM | CBM stock | CBM JiffyDOS | Speedup | FAT12 stock | FAT12 JiffyDOS | Speedup |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| C64 | 8 KiB | 7,127,100 | 3,731,661 | **1.91×** | 7,608,291 | 4,267,803 | **1.78×** |
+| C64 | 16 KiB | 7,119,907 | 3,719,676 | **1.91×** | 7,631,869 | 4,250,221 | **1.80×** |
+| C128 native | 8 KiB | 5,264,277 | 4,024,545 | **1.31×** | 5,814,055 | 4,561,597 | **1.27×** |
+| C128 native | 16 KiB | 5,263,515 | 4,024,692 | **1.31×** | 5,814,337 | 4,561,606 | **1.27×** |
+
+These are PAL VICE cycles from KERNAL SAVE ($FFD8) to its return.
+The same benchmark with `--save` creates six new PRGs per disk and takes
+the median of the last five. Each contains the two-byte address and the
+same 4096 data bytes. File placement varies as the disk fills. CBM DOS
+can finish writing the directory after SAVE returns, so the benchmark
+flushes the CBM track cache outside the timed interval before checking
+all six files. Check channel 15 after SAVE, even if BASIC reports no error.
 
 ## 5. Data files
 

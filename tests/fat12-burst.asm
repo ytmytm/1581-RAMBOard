@@ -135,3 +135,21 @@ raw:
 receive:
     jsr $f503
     jmp $f4ba
+
+#if SAVE_BENCH
+.pc = $1420
+    jsr setup
+    lda #1
+    ldx #8
+    tay
+    jsr $ffba
+    lda #0
+    sta $fb
+    lda #$40
+    sta $fc
+    lda #$fb
+    ldx #0
+    ldy #$50
+    jsr $ffd8
+    jmp stop
+#endif

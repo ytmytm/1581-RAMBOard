@@ -341,14 +341,12 @@ checkBPB:
 mount:
     jsr checkBPB
     lda #>fat
-    sta page
 !f:
     inc lba
-    lda page
     jsr readPage
-    inc page
-    inc page
-    lda page
+    lda ioPage
+    clc
+    adc #2
     cmp #$0c
     bne !f-
     jsr verifyMirror
@@ -471,6 +469,16 @@ physical:
     ldx dest+1
     jsr copyPages
     jsr checkMediaPC
+    // SA 1, W only. The controller writes a dirty side before eviction.
+    // Always flush directory writes. syncFat drains the final FAT side.
+    lda $a9
+    cmp #$80+writerSlot
+    bne flushSide
+    lda ioPage
+    cmp #>buf
+    beq flushSide
+    rts
+flushSide:
     ldx #0
     lda #$a2
 job:
@@ -2190,19 +2198,21 @@ syncFat:
     :wordSet(lba,1)
 !copy:
     lda #>fat
-    sta page
 !sector:
-    lda page
     jsr writePage
     inc lba
-    inc page
-    inc page
-    lda page
+    lda ioPage
+    clc
+    adc #2
     cmp #$0c
     bne !sector-
     lda lba
     cmp #4
     beq !copy-
+    bit $87
+    bpl !done+
+    jmp flushSide
+!done:
     rts
 commitEntry:
 #if RAMBOARD
@@ -3511,13 +3521,6 @@ seekOffset:
 #if ROM1581_JIFFYDOS
 // JiffyDOS normally bypasses GET/PUT and follows CBM buffer links.
 // Keep its wire protocol, but advance the selected FAT stream instead.
-jiffyPut:
-    ldx mode
-    beq !rom+
-    cli
-    jmp pcPut
-!rom:
-    jmp $e3c8
 jiffyTalk:
     ldx mode
     bne !pc+
@@ -3531,18 +3534,32 @@ jiffyTalk:
     bmi !load+
     jmp $e1c1
 !load:
-    // The host has read the load address. Send one-byte blocks from
-    // CHNDAT via ($4a),Y with Y=$ff. No extra buffer or CBM links.
+    // The host has read the load address. The prefetched byte is
+    // buf[pos-1]. Send up to the page boundary via ($4a),Y.
     jsr $e0b9
 !loop:
     ldx $50
-    txa
-    clc
-    adc #<(value+1)
+    // Directory lines and update streams do not use the sector cursor.
+    cpx #writerSlot
+    bcs !single+
+    lda kind
+    cmp #2
+    beq !single+
+    ldy pos
+    beq !single+        // Prefetched byte belongs to the preceding page.
+    tya
+    adc remaining       // C clear for files. Low byte of end offset.
     sta $4a
-    lda #>(value-$ff)
+    lda remaining+1
+    ora remaining+2
+    jsr jiffyTail
+    clc
+    adc #>buf
+    bne !send+
+!single:
+    jsr jiffySingle
+!send:
     sta $4b
-    ldy #$ff
     jsr $e331
     cli
     jsr pcGet
@@ -3550,10 +3567,78 @@ jiffyTalk:
     ldx $50
     lda ready,x
     bmi !loop-
+    jmp jiffyEnd
+.if (* > $e000) .error "JiffyDOS fast read too large"
+
+.pc = $c5f3 "JiffyDOS write dispatch"
+jiffyPut:
+    ldx mode
+    beq !rom+
+    cli
+    jmp pcPut
+!rom:
+    jmp $e3c8
+.if (* > $c600) .error "JiffyDOS write dispatch too large"
+.pc = $ccec "JiffyDOS short transfer"
+jiffySingle:
+    txa
+    clc
+    adc #<(value+1)
+    sta $4a
+    ldy #$ff
+    lda #>(value-$ff)
+    rts
+jiffyEnd:
     jsr $e14b
     jsr $e14b
     jmp $e148
-.if (* > $e000) .error "JiffyDOS directory helpers exceed free ROM"
+.if (* > $cd00) .error "JiffyDOS short transfer too large"
+
+.pc = $ff42 "JiffyDOS final bytes"
+jiffyLast:
+    // End the block exactly at EOF, including an aligned end (C set).
+    jsr lastByte
+    lda remaining
+    eor #$ff
+    tay
+    lda pos+1
+    sbc #0             // Base one page earlier unless the end is aligned.
+    rts
+.if (* > $ff54) .error "JiffyDOS final bytes too large"
+
+.pc = $ffa1 "JiffyDOS final page check"
+// Z set if remaining fits in one byte. C and $4a hold the carry
+// and low byte of pos + remaining. A sum of 256 ends on this page.
+// Return the page relative to buf and the initial Y for $e331.
+jiffyTail:
+    bne jiffyPage
+    bcc jiffyLast
+    lda $4a
+    beq jiffyLast
+    bne jiffyPage
+.if (* > $ffad) .error "JiffyDOS final page check too large"
+
+.pc = $ffc8 "JiffyDOS page transfer"
+jiffyPage:
+    // The prefetched byte has already been counted. Subtract 256-pos
+    // from the remaining length, leaving the next byte for pcGet.
+    lda $4a
+    sta remaining
+    bcs !done+
+    lda remaining+1
+    bne !dec+
+    dec remaining+2
+!dec:
+    dec remaining+1
+!done:
+    lda #0
+    sta $4a
+    sta pos
+    dey
+    lda pos+1
+    inc pos+1
+    rts
+.if (* > $ffea) .error "JiffyDOS page transfer too large"
 #endif
 
 // V owns the writer buffer while all channels are closed. Mark every

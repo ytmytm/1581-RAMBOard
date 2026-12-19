@@ -320,13 +320,15 @@ PC code segment is as follows. This excludes separate gaps elsewhere in ROM.
 
 | ROM | 8 KiB RAM | 16 KiB RAM |
 |---|---:|---:|
-| 318045-02 | 1272 bytes | 1186 bytes |
-| JiffyDOS | 91 bytes | 5 bytes |
+| 318045-02 | 1269 bytes | 1183 bytes |
+| JiffyDOS | 88 bytes | 2 bytes |
 
 All four builds place validation routines in three ROM gaps at
 $C765–$C7C9, $CC02–$CCDA and $DC38–$DCE1 (488 bytes in total).
-The JiffyDOS builds also use $DDF0–$DFF2 for directory, character
-conversion, positioning and fast transfers, leaving 13 bytes before $E000.
+The JiffyDOS builds also use $DDF0–$DFFD for directory, character
+conversion, positioning and fast transfers, leaving two bytes before $E000.
+Fast transfer helpers occupy $C5F3–$C5FE, $CCEC–$CCFF, $FF42–$FF50,
+$FFA1–$FFAA and $FFC8–$FFE8.
 
 The packed FAT entry arithmetic was checked against
 [Linux fatent.c](https://github.com/torvalds/linux/blob/master/fs/fat/fatent.c)
@@ -338,15 +340,49 @@ The tests exercise the split entries at clusters 341 and 682.
 JiffyDOS 1581 has separate fast paths for TALK and LISTEN. Its fast
 loader follows CBM sector links. In PC mode the hooks at $E0F8, $E1D2
 and $E1F8 route the data through the FAT stream. After the two address
-bytes, the C64 fast loader receives one byte per call to the original
-block transmitter at $E331. This keeps the writer buffer available.
+bytes, the C64 fast loader transmits directly from the 512-byte sector
+buffer. Each call to $E331 sends up to 256 bytes, ending at a page
+boundary or EOF. The first page has 254 data bytes after the address.
+The normal FAT reader prefetches the next byte and follows cluster links
+between sectors. This keeps the writer buffer available.
 CBM mode retains the original linked-sector loader.
 
-See the [CBM and FAT12 LOAD timings](FAT12-USER-MANUAL.md#jiffydos-load-speed-on-cbm-and-fat12-disks)
-for matched stock and JiffyDOS pairs on the C64 and native C128.
+#### 4 KiB LOAD and SAVE benchmarks
+
+Times are in **emulated seconds** in PAL VICE (985,248 cycles/s).
+Stock pairs the standard computer KERNAL with a 318045-02-based drive.
+JiffyDOS pairs KERNAL 6.01 with drive DOS 6.0. Both drive ROMs include
+the FAT12 patches. Speedup is stock time divided by JiffyDOS time,
+calculated before rounding.
+
+| Computer | Drive RAM | Disk | LOAD stock | LOAD JiffyDOS | Speedup | SAVE stock | SAVE JiffyDOS | Speedup |
+|---|---:|---|---:|---:|---:|---:|---:|---:|
+| C64 | 8 KiB | CBM | 8.45 | 1.05 | **8.04×** | 7.23 | 3.79 | **1.91×** |
+| C64 | 8 KiB | FAT12 | 8.70 | 1.37 | **6.34×** | 7.72 | 4.33 | **1.78×** |
+| C64 | 16 KiB | CBM | 7.84 | 1.05 | **7.46×** | 7.23 | 3.78 | **1.91×** |
+| C64 | 16 KiB | FAT12 | 8.41 | 1.11 | **7.59×** | 7.75 | 4.31 | **1.80×** |
+| C128 native | 8 KiB | CBM | 1.15 | 1.01 | **1.14×** | 5.34 | 4.08 | **1.31×** |
+| C128 native | 8 KiB | FAT12 | 1.71 | 1.61 | **1.06×** | 5.90 | 4.63 | **1.27×** |
+| C128 native | 16 KiB | CBM | 1.15 | 1.04 | **1.11×** | 5.34 | 4.08 | **1.31×** |
+| C128 native | 16 KiB | FAT12 | 1.46 | 1.35 | **1.08×** | 5.90 | 4.63 | **1.27×** |
+
+Each result is the median of runs 2–6. LOAD reads the same PRG each
+time. SAVE creates a new file each time. The manual gives the exact
+[LOAD cycle counts](FAT12-USER-MANUAL.md#jiffydos-load-speed-on-cbm-and-fat12-disks)
+and [SAVE cycle counts](FAT12-USER-MANUAL.md#jiffydos-save-speed-on-cbm-and-fat12-disks).
 To reproduce them, build both FAT12 drive ROMs for each RAM size,
 set `C64_KERNAL` and `C128_KERNAL` to your JiffyDOS ROM paths as shown
-below, then run `python3 tests/fat12-load-bench.py`.
+below, then run `python3 tests/fat12-load-bench.py`. Add `--save` for SAVE.
+
+For SAVE (secondary address 1 in write mode), the drive stages data
+and FAT sectors with $B4. The controller writes a dirty track side
+before replacing it. The drive explicitly drains the last FAT side with
+$A2 before publishing the directory entry, then writes the directory.
+Other channels and directory writes still flush each sector immediately.
+For the first 4098-byte PRG in the benchmark, the C64 JiffyDOS trace
+showed 4 entries to $C600 instead of 16. Median SAVE time fell from
+10,064,718 to 4,267,803 cycles with 8 KiB and from 10,064,710 to
+4,250,221 cycles with 16 KiB.
 
 #### C128 burst transfers
 
@@ -595,9 +631,15 @@ included burst LOAD, VERIFY and BASIC 7.0 file commands.
 
 With JiffyDOS 6.01 on the C64 and a JiffyDOS drive, the fast loader
 does not call $FFE1 during the transfer. The test sets STKEY after
-257 bytes, checks that the file loads completely and counts 4096 calls
-to $E331 for the 4096 payload bytes. Separate tests with both RAM sizes
+257 bytes, checks the complete payload and verifies 17 calls to $E331
+for 4096 bytes (254, fifteen blocks of 256, then two bytes).
+Compared with the byte-at-a-time version in `0b66018`, median repeat
+LOAD time fell from 2,282,704 to 1,350,644 cycles with 8 KiB and from
+2,003,463 to 1,091,651 with 16 KiB. Separate tests with both RAM sizes
 checked PRGs from 3 to 4098 bytes, including lengths 511 through 515.
+A separate monitor test streamed 66,045 payload bytes through a 16 KiB
+window at $4000, resetting the C64 destination pointer at each wrap.
+Both drives returned the complete payload across the 64 KiB boundary.
 On a native D81 the original and patched JiffyDOS drives both loaded a
 4096-byte payload, saved 256 bytes and loaded them back.
 
@@ -620,6 +662,11 @@ On the C64 with JiffyDOS at both ends, the same fault gave ST=$42
 and BASIC reported `?LOAD ERROR`. Machine code should check READST
 even if LOAD returns with carry clear. The next LOAD from a good track
 side succeeded with both RAM sizes.
+During C64 JiffyDOS SAVE, a CRC fault at LBA 27 returned drive error
+20 with both RAM sizes. The two FATs and root were unchanged and
+`fsck.fat -n` found no errors. Native C128 JiffyDOS tests also verified
+V reclaiming an orphan, V0, rename, scratch, MD, CD, RD and I. RD gave
+71 on a nonempty directory and 00 after removing its child.
 On a write-protected disk, V returned 00 for a clean volume and 26 when
 an orphan cluster required a FAT write. A PETSCII graphics filename
 ($B0 $C0 $AE followed by .TXT) returned 33 and left the disk unchanged.

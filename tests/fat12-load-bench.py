@@ -1,13 +1,16 @@
-"""Compare matched stock and JiffyDOS pairs on FAT12 and CBM disks in VICE."""
+"""Compare matched stock and JiffyDOS LOAD or --save on FAT12 and CBM disks."""
 import os
 from pathlib import Path
 import shutil
 from statistics import median
 import subprocess
+import sys
 import tempfile
 
+save = "--save" in sys.argv
+
 src = Path("vice/vice/src")
-work = Path(tempfile.mkdtemp(prefix="1581-load-"))
+work = Path(tempfile.mkdtemp(prefix="1581-save-" if save else "1581-load-"))
 print("Logs and disks:", work, flush=True)
 payload = bytes(i*37 % 251 for i in range(4096))
 prg = work/"payload"
@@ -22,7 +25,7 @@ run(src/"c1541", "-format", "bench,81", "d81", work/"cbm.d81", "-write", prg, "p
 run("mkfs.fat", "-C", "-F", "12", work/"pc.img", "720")
 run("mcopy", "-i", work/"pc.img", prg, "::PAYLOAD")
 for name in ("read-bench", "fat12-burst"):
-    run("java", "-jar", "tools/KickAss.jar", f"tests/{name}.asm", "-odir", work, "-o", work/(name+".prg"))
+    run("java", "-jar", "tools/KickAss.jar", f"tests/{name}.asm", "-define", "SAVE_BENCH", "-odir", work, "-o", work/(name+".prg"))
 
 
 def measure(native, ram, pc, jiffy):
@@ -55,29 +58,56 @@ def measure(native, ram, pc, jiffy):
         entry = "c000"
     # Time just the KERNAL call, excluding mode selection and host setup.
     code = driver.read_bytes()
-    after = int.from_bytes(code[:2], "little") + code.index(b"\x20\xd5\xff") - 2 + 3
-    mon += ["trace exec c:ffd5", f"trace exec c:{after:04x}"]
+    vector = "ffd8" if save else "ffd5"
+    call = code.index(b"\x20\xd8\xff" if save else b"\x20\xd5\xff")
+    after = int.from_bytes(code[:2], "little") + call - 2 + 3
+    mon += [f"trace exec c:{vector}", f"trace exec c:{after:04x}"]
+    if save:
+        if not native:
+            # Extend the C64 test SAVE from 256 to 4096 bytes.
+            assert code[call-2:call] == b"\xa0\x41"
+            mon.append(f"> {after-4:04x} 50")
+        mon += ["bank ram", f'load "{prg}" 0', "bank cpu"]
     for i in range(6):
-        mon += ["bank ram", "fill 4000 4fff ff", "bank cpu", "g "+entry,
-                "bank ram", f'bsave "{folder/str(i)}" 0 c:4000 c:4fff', "bank cpu"]
+        if save:
+            mon += [("> 1500 " if native else "> c100 ") + "05 "+f"TEST{i}".encode().hex(" "),
+                    "g 1420" if native else "g c110"]
+        else:
+            mon += ["bank ram", "fill 4000 4fff ff", "bank cpu", "g "+entry,
+                    "bank ram", f'bsave "{folder/str(i)}" 0 c:4000 c:4fff', "bank cpu"]
+    if save and not pc:
+        # Native SAVE can return before the directory track is on disk.
+        # DUMP TRACK CACHE after the last timing, before detaching the D81.
+        mon += [("> 1500" if native else "> c100")+" 03 55 30 1c", "g 1300" if native else "g c150"]
     (folder/"commands").write_text("\n".join(mon+["quit", ""]))
     with (folder/"vice.log").open("w") as log:
         subprocess.run([machine, "-default", "-pal", "-warp", "+sound", "-directory", "vice/vice/data",
                         "-drive8type", "1581", "-drive8truedrive", "+trapdevice8",
                         ("-" if ram else "+")+"drive8ram2000", "-dos1581", rom, *options,
                         "-moncommands", folder/"commands", "-monlog", "-monlogname", folder/"monitor.log",
-                        "-limitcycles", "110000000"], check=True, timeout=150, stdout=log, stderr=log)
+                        "-limitcycles", "180000000"], check=True, timeout=150, stdout=log, stderr=log)
     trace = (folder/"monitor.log").read_bytes()
-    assert disk.read_bytes() == base.read_bytes()
+    if not save:
+        assert disk.read_bytes() == base.read_bytes()
     times = []
     for line in trace.splitlines():
-        if line.startswith((b".C:ffd5 ", f".C:{after:04x} ".encode())):
+        if line.startswith((f".C:{vector} ".encode(), f".C:{after:04x} ".encode())):
             if len(times) % 2:
-                assert b"X:00 Y:50 " in line and line.split()[-2].endswith(b"."), line
+                assert line.split()[-2].endswith(b"."), line
+                if not save:
+                    assert b"X:00 Y:50 " in line, line
             times.append(int(line.split()[-1]))
     assert len(times) == 12, folder
     for i in range(6):
-        assert (folder/str(i)).read_bytes() == payload, (folder, i)
+        result = folder/str(i)
+        if save:
+            if pc:
+                run("mcopy", "-i", disk, f"::TEST{i}", result)
+            else:
+                run(src/"c1541", disk, "-read", f"test{i}", result)
+        assert result.read_bytes() == (prg.read_bytes() if save else payload), (folder, i)
+    if pc and save:
+        run("fsck.fat", "-n", disk)
     cycles = [end-start for start, end in zip(times[::2], times[1::2])]
     print(folder.name, cycles, "median repeat", median(cycles[1:]), flush=True)
 

@@ -137,9 +137,29 @@ g
 bsave "@OUT/all" 0 c:4000 c:4fff""")
         trace = (folder/"monitor.log").read_bytes()
         assert b"exec ffe1)" not in trace and b"exec c025)" not in trace
-        assert trace.count(b"Trace  exec e331)") == len(data)-2
+        # Initial page after the load address, 15 full pages, two bytes.
+        indices = re.findall(rb"\.8:e331 .* Y:(..) ", trace)
+        assert indices == [b"02"] + [b"00"]*15 + [b"FE"], indices
         assert (folder/"all").read_bytes() == data[2:]
         assert (folder/"copy.img").read_bytes() == base.read_bytes()
+        # Include the PRG header in the file lengths. Check the returned
+        # address as well as the bytes on both sides of page/sector ends.
+        original = base.read_bytes()
+        commands = [start]
+        lengths = (3, 255, 256, 257, 258, 511, 512, 513, 514, 1023, 1024, 1025)
+        for size in lengths:
+            name = f"B{size}"
+            add(name, data[:size])
+            commands += [f"> c100 {len(name):02x} "+name.encode().hex(" "),
+                         "fill 4000 43ff ff", "g c000", f'bsave "@OUT/{size}" 0 c:4000 c:43ff']
+        folder = emulate("ends64", "\n".join(commands))
+        trace = (folder/"monitor.log").read_bytes()
+        ends = re.findall(rb"\.C:c003 .* X:(..) Y:(..) ", trace)[1:]
+        assert [int(y+x, 16) for x, y in ends] == [0x4000+n-2 for n in lengths]
+        for size in lengths:
+            assert (folder/str(size)).read_bytes() == data[2:size].ljust(1024, b"\xff"), size
+        assert (folder/"copy.img").read_bytes() == base.read_bytes()
+        base.write_bytes(original)
         continue
     folder = emulate("stop128" if native else "stop64", start+f'''
 break store c:4100
@@ -167,6 +187,31 @@ bsave "@OUT/all" 0 c:4000 c:4fff''', keys="sys4864\n" if native else None)
     assert part[:257] == data[2:259] and part != data[2:]
     assert (folder/"all").read_bytes() == data[2:]
     assert (folder/"copy.img").read_bytes() == base.read_bytes()
+
+# SAVE includes the two address bytes. End on a sector boundary, then
+# replace the file across a cluster boundary. Check the on-disk bytes
+# immediately after CLOSE, without a later LOAD or explicit cache dump.
+bench = work/"bench.prg"
+end_addr = 0xbffe + bench.read_bytes().index(bytes.fromhex("a0 41 20 d8 ff")) + 1
+(work/"payload").write_bytes(data)
+for name, length in [("EXACT", 512), ("@0:TEST.PRG", 1025)]:
+    folder = emulate(f"save{length}", f'''delete
+load "{bench}" 0
+load "{work}/payload" 0
+break c003
+trace exec 8:807c
+> c100 05 55 30 3e 4d 32
+g c150
+> c100 {len(name):02x} {name.encode().hex(" ")}
+> {end_addr-2:x} {(length-2)%256:02x}
+> {end_addr:x} {0x40+(length-2)//256:02x}
+g c110
+bsave "@OUT/dirty" 0 8:0087 8:0087''')
+    assert not (folder/"dirty").read_bytes()[0] & 0x80
+    assert b"exec 807c)" not in (folder/"monitor.log").read_bytes()
+    disk = folder/"copy.img"
+    assert subprocess.check_output(["mtype", "-i", disk, "::"+name.split(":")[-1]]) == data[:length]
+    run("fsck.fat", "-n", disk)
 
 basic("protected", ['save"new.prg",8', 'save"@0:test.prg",8', 'print#15,"r:new=test.prg"',
                     'print#15,"s:test.prg"', 'print#15,"md:abc"', 'print#15,"rd:sub"',
