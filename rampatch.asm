@@ -17,7 +17,8 @@
 #endif
 .var patchSegments = "Base"
 #if !UNMODIFIED
-.eval patchSegments += ",PatchABBC,PatchAF8B"
+.eval patchSegments += ",PatchABBC,PatchAF8B,Signature"
+.const signatureStart = $c7e0
 #if ROM1581_JIFFYDOS
 .eval patchSegments += ",JiffyJobIRQ"
 #endif
@@ -504,4 +505,8 @@ originalCopy:
 #if FAT12
 #import "fat12.asm"
 #endif
+
+.segment Signature [start=signatureStart, max=$c7ff]
+.encoding "ascii"
+    .text "ENHANCED BY YTM/ELYSIUM 2026"
 #endif

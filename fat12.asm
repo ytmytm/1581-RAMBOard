@@ -3667,4 +3667,4 @@ vSweep:
     jsr syncFat
 !done:
     jmp $804c
-.if (* > $c800) .error "FAT12 sweep exceeds free ROM"
+.if (* > signatureStart) .error "FAT12 sweep overlaps ROM signature"
