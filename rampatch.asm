@@ -27,7 +27,13 @@
 #if !STOCK_PRECOMP
 .eval patchSegments += ",Precomp"
 #endif
-#if RAMBOARD
+#if FAT12
+#if FULL_CYLINDER
+.error "FAT12 requires the single-side controller cache"
+#endif
+.eval patchSegments += ",PC,PCVectors"
+#endif
+#if RAMBOARD || FAT12
 .eval patchSegments += ",Directory,Lookup,Media,AutoInit,MediaStep"
 #if RAMBOARD && !CYLINDER_ONLY
 .eval patchSegments += ",Scan,Fill"
@@ -300,7 +306,7 @@ VerifyBoth:
     bcc $d00c         // ORA and STA preserve carry from CMP
 #endif
 
-#if RAMBOARD
+#if RAMBOARD || FAT12
 #if RAMBOARD && !CYLINDER_ONLY
 #if FULL_CYLINDER
 .const FirstPage = $34
@@ -495,4 +501,7 @@ originalCopy:
 #endif
 #endif
 
+#if FAT12
+#import "fat12.asm"
+#endif
 #endif
