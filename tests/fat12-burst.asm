@@ -7,10 +7,13 @@
 stop:
     jmp stop
 setup:
+#if !PLUS4
+    // The Plus/4 benchmark uses the same KERNAL calls without C128 SETBNK.
     lda #0
     sta $90
     tax
     jsr $ff68
+#endif
     lda $1500
     ldx #1
     ldy #$15

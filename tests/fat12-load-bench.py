@@ -1,4 +1,4 @@
-"""Compare matched stock and JiffyDOS LOAD or --save on FAT12 and CBM disks (PAL or --ntsc)."""
+"""Compare stock and JiffyDOS LOAD or --save on C64/C128 or --plus4 (PAL or --ntsc)."""
 import os
 from pathlib import Path
 import shutil
@@ -8,6 +8,7 @@ import sys
 import tempfile
 
 save = "--save" in sys.argv
+plus4 = "--plus4" in sys.argv
 
 src = Path("vice/vice/src")
 work = Path(tempfile.mkdtemp(prefix="1581-save-" if save else "1581-load-"))
@@ -24,12 +25,15 @@ def run(*args):
 run(src/"c1541", "-format", "bench,81", "d81", work/"cbm.d81", "-write", prg, "payload")
 run("mkfs.fat", "-C", "-F", "12", work/"pc.img", "720")
 run("mcopy", "-i", work/"pc.img", prg, "::PAYLOAD")
-for name in ("read-bench", "fat12-burst"):
-    run("java", "-jar", "tools/KickAss.jar", f"tests/{name}.asm", "-define", "SAVE_BENCH", "-odir", work, "-o", work/(name+".prg"))
+defines = ["-define", "PLUS4"] if plus4 else []
+drivers = ("fat12-burst",) if plus4 else ("read-bench", "fat12-burst")
+for name in drivers:
+    run("java", "-jar", "tools/KickAss.jar", f"tests/{name}.asm", "-define", "SAVE_BENCH", *defines,
+        "-odir", work, "-o", work/(name+".prg"))
 
 
-def measure(native, ram, pc, jiffy):
-    host = "C128" if native else "C64"
+def measure(host, ram, pc, jiffy):
+    c64 = host == "C64"
     base = work/("pc.img" if pc else "cbm.d81")
     folder = work/f"{host}-{ram}-{base.stem}-{'jiffy' if jiffy else 'stock'}"
     folder.mkdir()
@@ -39,8 +43,8 @@ def measure(native, ram, pc, jiffy):
     rom /= "JiffyDOS_1581-patched.bin" if jiffy else "1581-318045-02-patched.bin"
     options = ["-kernal", os.environ[host+"_KERNAL"]] if jiffy else []
     mode = b"U0>M2" if pc else b"U0>M0"
-    if native:
-        machine = src/"x128"
+    if not c64:
+        machine = src/("xplus4" if host == "PLUS4" else "x128")
         options += ["-keybuf", "sys4864\n", "-initbreak", "reset"]
         driver = work/"fat12-burst.prg"
         mon = ["delete", "break 1300", "g", "delete", f'load "{driver}" 0', f'attach "{disk}" 8',
@@ -63,22 +67,26 @@ def measure(native, ram, pc, jiffy):
     after = int.from_bytes(code[:2], "little") + call - 2 + 3
     mon += [f"trace exec c:{vector}", f"trace exec c:{after:04x}"]
     if save:
-        if not native:
+        if c64:
             # Extend the C64 test SAVE from 256 to 4096 bytes.
             assert code[call-2:call] == b"\xa0\x41"
             mon.append(f"> {after-4:04x} 50")
         mon += ["bank ram", f'load "{prg}" 0', "bank cpu"]
     for i in range(6):
         if save:
-            mon += [("> 1500 " if native else "> c100 ") + "05 "+f"TEST{i}".encode().hex(" "),
-                    "g 1420" if native else "g c110"]
+            mon += [("> 1500 " if not c64 else "> c100 ") + "05 "+f"TEST{i}".encode().hex(" "),
+                    "g 1420" if not c64 else "g c110"]
         else:
             mon += ["bank ram", "fill 4000 4fff ff", "bank cpu", "g "+entry,
                     "bank ram", f'bsave "{folder/str(i)}" 0 c:4000 c:4fff', "bank cpu"]
     if save and not pc:
         # Native SAVE can return before the directory track is on disk.
         # DUMP TRACK CACHE after the last timing, before detaching the D81.
-        mon += [("> 1500" if native else "> c100")+" 03 55 30 1c", "g 1300" if native else "g c150"]
+        mon += [("> 1500" if not c64 else "> c100")+" 03 55 30 1c", "g 1300" if not c64 else "g c150"]
+        if plus4:
+            # Plus/4 JiffyDOS may return while the last directory write is pending.
+            # Stay in the $1309 loop for another $80000 iterations after timing.
+            mon += ["ignore 1 80000", "g 1309"]
     (folder/"commands").write_text("\n".join(mon+["quit", ""]))
     with (folder/"vice.log").open("w") as log:
         subprocess.run([machine, "-default", "-ntsc" if "--ntsc" in sys.argv else "-pal", "-warp", "+sound", "-directory", "vice/vice/data",
@@ -112,8 +120,9 @@ def measure(native, ram, pc, jiffy):
     print(folder.name, cycles, "median repeat", median(cycles[1:]), flush=True)
 
 
-for native in (False, True):
+hosts = ("PLUS4",) if plus4 else ("C64", "C128")
+for host in hosts:
     for ram in (0, 1):
         for pc in (False, True):
             for jiffy in (False, True):
-                measure(native, ram, pc, jiffy)
+                measure(host, ram, pc, jiffy)

@@ -356,7 +356,8 @@ CBM mode retains the original linked-sector loader.
 
 #### 4 KiB LOAD and SAVE benchmarks
 
-Times are in **emulated seconds** in PAL VICE (985,248 cycles/s).
+Times are in **emulated seconds** in PAL VICE. The monitor counts
+985,248 cycles/s on C64 and C128 and 1,773,447 cycles/s on Plus/4.
 Stock pairs the standard computer KERNAL with a 318045-02-based drive.
 JiffyDOS pairs KERNAL 6.01 with drive DOS 6.0. Both drive ROMs include
 the FAT12 patches. Speedup is stock time divided by JiffyDOS time,
@@ -367,11 +368,15 @@ calculated before rounding.
 | C64 | 8 KiB | CBM | 8.45 | 1.05 | **8.04×** | 7.23 | 3.79 | **1.91×** |
 | C64 | 8 KiB | FAT12 | 8.70 | 1.37 | **6.34×** | 7.72 | 4.33 | **1.78×** |
 | C64 | 16 KiB | CBM | 7.84 | 1.05 | **7.46×** | 7.23 | 3.78 | **1.91×** |
-| C64 | 16 KiB | FAT12 | 8.41 | 1.11 | **7.59×** | 7.75 | 4.31 | **1.80×** |
+| C64 | 16 KiB | FAT12 | 8.41 | 1.11 | **7.60×** | 7.72 | 4.31 | **1.79×** |
 | C128 native | 8 KiB | CBM | 1.15 | 1.01 | **1.14×** | 5.34 | 4.08 | **1.31×** |
 | C128 native | 8 KiB | FAT12 | 1.71 | 1.61 | **1.06×** | 5.90 | 4.63 | **1.27×** |
 | C128 native | 16 KiB | CBM | 1.15 | 1.04 | **1.11×** | 5.34 | 4.08 | **1.31×** |
 | C128 native | 16 KiB | FAT12 | 1.46 | 1.35 | **1.08×** | 5.90 | 4.63 | **1.27×** |
+| Plus/4 | 8 KiB | CBM | 8.49 | 1.09 | **7.81×** | 8.90 | 4.23 | **2.10×** |
+| Plus/4 | 8 KiB | FAT12 | 8.72 | 1.41 | **6.17×** | 9.51 | 4.75 | **2.00×** |
+| Plus/4 | 16 KiB | CBM | 7.88 | 1.09 | **7.23×** | 8.91 | 4.26 | **2.09×** |
+| Plus/4 | 16 KiB | FAT12 | 8.46 | 1.13 | **7.49×** | 9.52 | 4.81 | **1.98×** |
 
 Each result is the median of runs 2–6. LOAD reads the same PRG each
 time. SAVE creates a new file each time. The manual gives the exact
@@ -381,6 +386,21 @@ To reproduce them, build both FAT12 drive ROMs for each RAM size,
 set `C64_KERNAL` and `C128_KERNAL` to your JiffyDOS ROM paths as shown
 below, then run `python3 tests/fat12-load-bench.py`. Add `--save` for SAVE.
 
+For Plus/4, build `xplus4` and select the matching JiffyDOS KERNAL.
+The Plus/4 runs only need `PLUS4_KERNAL`.
+
+```sh
+export PLUS4_KERNAL="/path/to/JiffyDOS_Plus4_6.01_PAL.bin"
+python3 tests/fat12-load-bench.py --plus4
+python3 tests/fat12-load-bench.py --plus4 --save
+```
+
+With the NTSC KERNAL and `--ntsc` (1,789,772 cycles/s), Plus/4 FAT12
+LOAD sped up by 6.33× with 8 KiB and 7.60× with 16 KiB. SAVE sped up
+by 2.09× with either RAM size. After the last CBM SAVE and cache flush,
+the Plus/4 benchmark lets the drive finish writing the directory before
+VICE exits. This wait is outside the timed interval.
+
 For SAVE (secondary address 1 in write mode), the drive stages data
 and FAT sectors with $B4. The controller writes a dirty track side
 before replacing it. The drive explicitly drains the last FAT side with
@@ -389,7 +409,7 @@ Other channels and directory writes still flush each sector immediately.
 For the first 4098-byte PRG in the benchmark, the C64 JiffyDOS trace
 showed 4 entries to $C600 instead of 16. Median SAVE time fell from
 10,064,718 to 4,267,803 cycles with 8 KiB and from 10,064,710 to
-4,250,221 cycles with 16 KiB.
+4,250,233 cycles with 16 KiB.
 
 #### C128 burst transfers
 
@@ -693,8 +713,8 @@ does not call $FFE1 during the transfer. The test sets STKEY after
 257 bytes, checks the complete payload and verifies 17 calls to $E331
 for 4096 bytes (254, fifteen blocks of 256, then two bytes).
 Compared with the byte-at-a-time version in `0b66018`, median repeat
-LOAD time fell from 2,282,704 to 1,350,644 cycles with 8 KiB and from
-2,003,463 to 1,091,651 with 16 KiB. Separate tests with both RAM sizes
+LOAD time fell from 2,282,704 to 1,350,534 cycles with 8 KiB and from
+2,003,463 to 1,091,089 with 16 KiB. Separate tests with both RAM sizes
 checked PRGs from 3 to 4098 bytes, including lengths 511 through 515.
 A separate monitor test streamed 66,045 payload bytes through a 16 KiB
 window at $4000, resetting the C64 destination pointer at each wrap.
