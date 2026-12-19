@@ -53,6 +53,7 @@
 .const upperBits = $052c
 .const suffixNo = $052d
 .const column = $052e
+.const suffixHi = $052f
 .const display = $0530
 .const formatId = display
 .const seqNo = $057a
@@ -88,7 +89,7 @@
 .const tempWord = $05a8
 .const extension = $05aa
 .const hasLong = $05ab
-.const writeState = $05ac  // 0 commit FAT, 1 untouched A, 2 in-place overwrite
+.const writeState = $05ac  // 0 commit FAT, 1 untouched A/M, 2 in-place overwrite
 .const pattern = $05ad
 .const access = $05ae
 .const replace = $05af
@@ -262,12 +263,15 @@ leave:
     lda #0
     sta mode
     jsr resetCache
-    jsr $b0cf
-    jsr $b0b3
     lda #1
     sta $25
 !:
-    jmp $804c
+    // Re-enter the native command parser exactly as for a one-byte I.
+    lda #$49
+    sta cmd
+    lda #1
+    sta $cd
+    jmp normalCommand
 checkClosed:
     ldx #3
 !loop:
@@ -680,6 +684,7 @@ readDir:
 rewindDir:
     lda #0
     sta suffixNo
+    sta suffixHi
     sta half
     sta index
     :wordSet(count,713)
@@ -1045,6 +1050,10 @@ ensureVolume:
     jmp mount
 pcDos:
     lda cmd
+    cmp #$56
+    bne !+
+    jmp validatePC
+!:
     cmp #$4e
     bne !+
     jmp formatPC
@@ -1086,9 +1095,22 @@ cd:
     lda cmd+2
     cmp #$5f
     beq parent
+    cmp #$2f
+    bne !colon+
+    lda cmd+3
+    beq root
+    bne !find+
+!colon:
     cmp #$3a
     bne badCD
     lda cmd+3
+    cmp #$5f
+    bne !+
+    lda cmd+4
+    beq parent
+    bne !find+
+!:
+
     cmp #$2f
     bne !+
     lda cmd+4
@@ -1101,7 +1123,8 @@ cd:
     cmp #$2e
     bne !find+
     lda cmd+5
-    bne badCD
+    beq parent
+badCD: jmp syntax
 parent:
     lda cwd
     ora cwd+1
@@ -1127,7 +1150,6 @@ root:
     :wordSet(cwd,0)
     jmp $804c
 
-badCD: jmp syntax
 noCD: jmp missing
 pcOpen:
     jsr ensureVolume
@@ -1780,6 +1802,8 @@ openOptions:
     cmp #$52
     beq !mode+
     cmp #$41
+    beq !mode+
+    cmp #$4d
     bne invalidName
 !mode:
     sta access
@@ -1818,10 +1842,10 @@ create:
     jsr validateChain
     jsr remember
     lda access
-    cmp #$41
-    bne !overwrite+
+    cmp #$57
+    beq !overwrite+
     inc writeState
-    jsr appendFile
+    jsr openUpdate
     jmp writer
 !overwrite:
     lda replace
@@ -1832,8 +1856,8 @@ create:
     jmp writer
 !new:
     lda access
-    cmp #$41
-    bne !+
+    cmp #$57
+    beq !+
     jmp missing
 !:
     jsr freeSlot
@@ -1861,15 +1885,15 @@ writer:
     sta active
     ldx $52
     stx slots+writerSlot
-    lda #$80+writerSlot
-    ldy access
-    cpy #$41
-    bne !+
     lda #$40+writerSlot
-!:
-    sta $a8,x
+    ldy access
+    cpy #$57
+    bne !+
     lda #1
     sta ready+writerSlot
+    lda #$80+writerSlot
+!:
+    sta $a8,x
     jmp $804c
 // Do not release a chain still referenced by an open reader.
 checkReaders:
@@ -1928,7 +1952,7 @@ freeSlot:
     lda cmd+14,x
     cmp #$23
     beq !reserved+
-    lda cmd+11,x
+    lda cmd+13,x
     cmp #$23
     bne !+
 !reserved:
@@ -2013,7 +2037,7 @@ allocate:
     :wordCopy(cluster,start)
     jmp dataLba
 
-appendFile:
+openUpdate:
     lda record+28
     sta sizeLo+writerSlot
     lda record+29
@@ -2032,6 +2056,10 @@ appendFile:
     jmp !last-
 !tail:
     :wordCopy(cluster,start)
+    lda access
+    cmp #$4d
+    bne tailPosition
+    jmp modifyStart
 tailPosition:
     lda #0
     sta resume
@@ -2421,13 +2449,7 @@ removeDir:
     :wordCopy(cwd,upperDir)
     :wordCopy(cluster,child)
     :wordCopy(child,cwd)
-    jsr rewindDir
-    jsr rawEntry
-    ldx #0
-    jsr checkDot
-    jsr rawEntry
-    ldx #2
-    jsr checkDot
+    jsr checkDots
 !scan:
     jsr rawEntry
     bcs !empty+
@@ -2445,7 +2467,15 @@ removeDir:
     jsr deleteOld
     jsr syncFat
     jmp $804c
-// X selects child or upperDir. Require real dot entries before RD.
+checkDots:
+    jsr rewindDir
+    jsr rawEntry
+    ldx #0
+    jsr checkDot
+    jsr rawEntry
+    ldx #2
+    jmp checkDot
+// X selects child or upperDir. Require real dot entries before RD or V.
 checkDot:
     lda record+11
     and #16
@@ -2656,20 +2686,9 @@ fsType:
     .text "FAT12   "
     .byte $cd,$18
 
-// P, secondary address (or $60+SA), byte offset LO/MID/HI.
-// R and A can seek. Validate before touching the cursor.
+// P on R, A or M. Normalize the offset before touching the cursor.
 seekPC:
-    lda $cd
-    cmp #5
-    beq !length+
-    cmp #6
-    bne !syntax+
-    lda cmd+5
-    cmp #13
-    beq !length+
-!syntax:
-    jmp $802d
-!length:
+    jsr seekOffset
     lda cmd+1
     cmp #$60
     bcc !+
@@ -2694,6 +2713,8 @@ seekPC:
 !channel:
     jmp busy
 !file:
+    lda cmd+5
+    bne !past+
     sec
     lda sizeLo,x
     sbc cmd+2
@@ -2933,7 +2954,7 @@ checkLong:
     lda display+14
     cmp #$23
     beq !shorten+
-    lda display+11
+    lda display+13
     cmp #$23
     beq !shorten+
 !done:
@@ -2945,7 +2966,7 @@ checkLong:
     sta visible
     rts
 !shorten:
-    // Number only shortened names. After #Z use the physical slot ID.
+    // Base 36, #1 through #ZZ. Use the existing DOS alias after that.
 
     ldx visible
     lda #$5f
@@ -2958,32 +2979,39 @@ checkLong:
 !:
     lda #16
     sta visible
-    lda suffixNo
-    cmp #35
-    bcs !fallback+
+    lda suffixHi
+    cmp #36
+    bcs !alias+
     inc suffixNo
-    lda #$23
-    sta display+14
     lda suffixNo
-    ldx #15
-    bne digit
-!fallback:
+    cmp #36
+    bcc !emit+
+    lda #0
+    sta suffixNo
+    inc suffixHi
+    lda suffixHi
+    cmp #36
+    bcs !alias+
+!emit:
+    ldx #14
+    lda suffixHi
+    beq !one+
     lda #$23
-    sta display+11
-    ldx #12
-    lda lba+1
-    jsr hexDigit
-    lda lba
-    lsr
-    lsr
-    lsr
-    lsr
-    jsr hexDigit
-    lda lba
-    jsr hexDigit
-    lda entry
-hexDigit:
-    and #15
+    sta display+13
+    lda suffixHi
+    jsr digit
+    bne !low+
+!one:
+    lda #$23
+    sta display,x
+    inx
+!low:
+    lda suffixNo
+    jmp digit
+!alias:
+    lda #0
+    sta visible
+    rts
 digit:
     cmp #10
     bcc !+
@@ -3412,6 +3440,231 @@ directoryTitle:
     dex
     bpl !-
     rts
+// M shares the update channel with A. Keep the tail for later growth,
+// but prefetch byte zero. Empty files already took the EOF path.
+modifyStart:
+    :wordCopy(first,cluster)
+    :wordCopy(record+28,remaining)
+    lda record+30
+    sta remaining+2
+    lda #0
+    sta half
+    jsr dataLba
+    jmp readUpdate
+
+// Accept 1..4 little-endian bytes. The legacy 3-byte form may end in
+// CR, as may the full 4-byte form. Short binary forms must suppress CR.
+seekOffset:
+    ldx $cd
+    cpx #3
+    bcc !bad+
+    cpx #6
+    bcc !pad+
+    beq !four+
+    cpx #7
+    bne !bad+
+    lda cmd+6
+    cmp #13
+    beq !done+
+!bad:
+    jmp $802d
+!four:
+    lda cmd+5
+    cmp #13
+    bne !done+
+    dex
+!pad:
+    lda #0
+!:
+    sta cmd,x
+    inx
+    cpx #6
+    bcc !-
+!done:
+    rts
+
 #if ROM1581_JIFFYDOS
 .if (* > $e000) .error "JiffyDOS directory helpers exceed free ROM"
 #endif
+
+// V owns the writer buffer while all channels are closed. Mark every
+// reachable cluster before changing either copy of the allocation table.
+.const vMap = writeData+256
+.segment PCVectors
+.pc = $cc02 "FAT12 validate tree"
+validatePC:
+    lda cmd+1
+    beq !ok+
+    cmp #$30
+    bne !bad+
+    lda cmd+2
+    beq !ok+
+!bad:
+    jmp $802d
+!ok:
+    jsr checkClosed
+    jsr mount
+    lda #0
+    ldx #89
+!:
+    sta vMap,x
+    dex
+    bpl !-
+    jsr rewindDir
+vScan:
+    jsr rawEntry
+    bcs !end+
+    lda record
+    beq !end+
+    cmp #$e5
+    beq vScan
+    lda record+11
+    and #8
+    beq !live+
+    // VFAT slots and volume labels cannot own data clusters.
+    lda record+26
+    ora record+27
+    beq vScan
+!bad:
+    jmp corrupt
+!end:
+    jmp vEnd
+!live:
+    lda record+20
+    ora record+21
+    bne !bad-
+    lda record+11
+    and #16
+    bne !descend+
+    :wordCopy(cluster,first)
+    :wordCopy(count,start)
+    jsr validateChain
+    :wordCopy(record+26,cluster)
+    ora cluster
+    beq !restore+
+    jsr vMarkChain
+!restore:
+    :wordCopy(first,cluster)
+    :wordCopy(start,count)
+    jmp vScan
+!descend:
+    :wordCopy(cwd,upperDir)
+    :wordCopy(record+26,cluster)
+    jsr vMarkChain
+    :wordCopy(record+26,cwd)
+    :wordCopy(cwd,child)
+    jsr checkDots
+    jmp vScan
+.if (* > $cd00) .error "FAT12 tree walk exceeds free ROM"
+
+.pc = $dc38 "FAT12 validate directory and chains"
+// Return via the verified .. link. Rescanning the parent by cluster
+// avoids consuming stack space proportional to the directory depth.
+vEnd:
+    lda cwd
+    ora cwd+1
+    bne !up+
+    jmp vSweep
+!up:
+    :wordCopy(cwd,child)
+    jsr rewindDir
+    :wordCopy(buf+58,cwd)
+    jsr rewindDir
+!resume:
+    jsr rawEntry
+    bcs vInvalid
+    lda record
+    beq vInvalid
+    cmp #$e5
+    beq !resume-
+    lda record+11
+    and #16
+    beq !resume-
+    lda record+26
+    cmp child
+    bne !resume-
+    lda record+27
+    cmp child+1
+    bne !resume-
+    jmp vScan
+vInvalid:
+    jmp corrupt
+vMarkChain:
+    jsr getFat
+    jsr vBit
+    and vMap,x
+    bne vInvalid
+    lda vMasks,y
+    ora vMap,x
+    sta vMap,x
+    lda next+1
+    cmp #15
+    bne !more+
+    lda next
+    cmp #$f8
+    bcs !done+
+!more:
+    :wordCopy(next,cluster)
+    jmp vMarkChain
+!done:
+    rts
+vBit:
+    lda cluster+1
+    sta ptr
+    lda cluster
+    .for (var i=0; i<3; i++) {
+        lsr ptr
+        ror
+    }
+    tax
+    lda cluster
+    and #7
+    tay
+    lda vMasks,y
+    rts
+vMasks:
+    .byte 1,2,4,8,16,32,64,128
+.if (* > $dd00) .error "FAT12 chain check exceeds free ROM"
+
+.pc = $c765 "FAT12 reclaim lost clusters"
+vSweep:
+    :wordSet(cluster,2)
+    lda #0
+    sta dirty
+!scan:
+    jsr vBit
+    and vMap,x
+    bne !skip+
+    jsr getFat
+    ora next
+    beq !skip+
+    lda next+1
+    cmp #15
+    bne !free+
+    lda next
+    cmp #$f0
+    bcc !free+
+    cmp #$f8
+    bcc !skip+   // Preserve reserved and bad cluster markers.
+!free:
+    lda #0
+    sta next
+    sta next+1
+    jsr putFat
+    lda #1
+    sta dirty
+!skip:
+    :incWord(cluster)
+    lda cluster+1
+    cmp #2
+    bne !scan-
+    lda cluster
+    cmp #$cb
+    bne !scan-
+    lda dirty
+    beq !done+
+    jsr checkMediaPC
+    jsr syncFat
+!done:
+    jmp $804c
+.if (* > $c800) .error "FAT12 sweep exceeds free ROM"

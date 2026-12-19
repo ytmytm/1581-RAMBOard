@@ -32,6 +32,15 @@ def pet(name):
                  for c in name.encode("ascii"))
 
 
+def set_cluster(raw, cluster, value):
+    shift = 4 * (cluster & 1)
+    for start in (512, 2048):
+        offset = start + cluster + cluster // 2
+        pair = int.from_bytes(raw[offset:offset+2], "little")
+        pair = (pair & ~(4095 << shift)) | (value << shift)
+        raw[offset:offset+2] = pair.to_bytes(2, "little")
+
+
 def disk(path):
     run("mkfs.fat", "-C", "-F", "12", path, "720")
 
@@ -101,6 +110,15 @@ for ram in (0, 1):
 
     call("U0>M2")
     call("$", "c000", "root", 182)
+    call("CD/GAMES")
+    call("CD:SUB")
+    call("CD:_")
+    call("$", "c000", "alias-parent", 122)
+    call("CD/")
+    call("$", "c000", "alias-root", 182)
+    call("CD:GAMES")
+    call("U0>M2")
+    call("$", "c000", "remount", 182)
     call("CD:GAMES")
     call("CD:SUB")
     call("DEMO.PRG", "c180", "open", 4)
@@ -122,8 +140,10 @@ for ram in (0, 1):
     call("$", "c000", "back", 182)
     mon.append(f'attach "{other}" 8')
     call("$", "c000", "swap", 572)
-    call("U0>M0")
     mon.append(f'attach "{cbm}" 8')
+    mon.append("trace exec 8:8ec5")
+    call("U0>M0")
+    mon.append(f'bsave "{out}/initialized" 0 8:0025 8:0025')
     call("PAYLOAD", "c000", "cbm")
     call("$", "c000", "before-swap", 94)
     mon.append(f'attach "{second}" 8')
@@ -149,12 +169,15 @@ for ram in (0, 1):
     transcript = (out/"monitor.log").read_bytes()
     assert transcript.count(b"exec 807c)") == 1 and b"exec c025)" not in transcript
     assert b"A:74 " in transcript.split(b"exec 807c)")[-1]
+    assert b"exec 8ec5)" in transcript and (out/"initialized").read_bytes() == b"\0"
     assert (out/"bad.img").read_bytes() == broken
     assert (out/"open").read_bytes() == payload.read_bytes()[:4]
     for dump in ("read", "repeat", "saved", "cbm"):
         assert (out/dump).read_bytes() == payload.read_bytes()[2:], dump
     root = (out/"root").read_bytes()
     parent = (out/"parent").read_bytes()
+    assert (out/"alias-root").read_bytes() == root == (out/"remount").read_bytes()
+    assert (out/"alias-parent").read_bytes()[:92] == parent[:92]
     assert root[4:29] == b'\x12"' + pet("PC FAT12").ljust(16) + b'" PC 12'
     assert parent[4:29] == b'\x12"' + pet("GAMES").ljust(16) + b'" PC 12'
     assert b'"."' not in parent and b'".."' in parent
@@ -183,6 +206,52 @@ for ram in (0, 1):
     listing = subprocess.check_output(["mdir", "-i", image, "::GAMES/SUB"])
     assert b"TMP" not in listing and b"COPY" not in listing
     # Run an actual BASIC program, including INPUT#, GET#, PRINT# and CLOSE.
+    # Reclaim a lost chain spanning FAT sectors and a lost cycle. Keep
+    # the bad sector marker and every byte outside the two FAT copies.
+    validation = out/"validation"
+    validation.mkdir()
+    clean = bytearray(base.read_bytes())
+    set_cluster(clean, 714, 0xff7)
+    lost = clean.copy()
+    for n, link in ((682, 683), (683, 0xfff), (699, 700), (700, 699)):
+        set_cluster(lost, n, link)
+    repair = validation/"repair.img"
+    repair.write_bytes(lost)
+    cross = lost.copy()
+    hold = cross.index(b"HOLD       ", 7*512, 14*512)
+    slot = next(i for i in range(7*512, 14*512, 32) if cross[i] == 0)
+    cross[slot:slot+32] = cross[hold:hold+32]
+    cross[slot:slot+4] = b"TWIN"
+    parent_bad = lost.copy()
+    parent_bad[14*512+58] = 2
+    loop = lost.copy()
+    set_cluster(loop, 3, 3)
+    damaged = [cross, parent_bad, loop, broken]
+    mon = [f'load "{work}/bench.prg" 0', "break c003", "break c025", "trace exec 8:807c"]
+    call("U0>M2")
+    call("CD:GAMES")
+    call("V")
+    call("$", "c000", "recovered", 182)
+    call("V0")
+    for n, bad in enumerate(damaged):
+        path = validation/f"{n}.img"
+        path.write_bytes(bad)
+        mon.append(f'attach "{path}" 8')
+        call("V")
+    mon.append("quit")
+    (validation/"commands").write_text("\n".join(mon)+"\n")
+    emulate(validation, repair)
+    log = (validation/"monitor.log").read_bytes()
+    assert re.findall(rb"807c .*?A:(..)", log) == [b"71"]*3 + [b"74"], log[-1500:]
+    assert b"exec c025)" not in log
+    assert repair.read_bytes() == clean
+    # One bad cluster reduces the original free count by one.
+    assert (out/"recovered").read_bytes() == expected
+    for n, bad in enumerate(damaged):
+        assert (validation/f"{n}.img").read_bytes() == bad
+    run("fsck.fat", "-n", repair)
+    print("V and V0 OK", flush=True)
+
     def run_basic(label, basic):
         seq = out/label
         seq.mkdir()
@@ -214,7 +283,12 @@ quit
     assert results[:11] == bytes([seek_data[1023], seek_data[1027]]) + b"XB!ABAB@M", results
     assert results[20] == 64
     assert results[32:50] == bytes(6) + bytes([50, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0]), results
+    # M starts at byte 0. Seek using 1, 2 and 4 bytes, then reject a
+    # nonzero fourth byte without moving the cursor.
+    assert results[11:17] == bytes([0, 13, ord("X"), ord("A"), ord("B"), ord("U")]), results
+    assert results[50:57] == bytes([0, 0, 0, 0, 50, 0, 0]), results
     expected = bytearray(seek_data + b"!+END.")
+    expected[1] = ord("U")
     expected[1024:1027] = b"XYZ"
     expected[65535:65539] = b"ABCD"
     run("fsck.fat", "-n", image)
@@ -227,7 +301,7 @@ quit
         entry = image.read_bytes()[offset:offset+32]
         assert entry[13:18] == other.read_bytes()[offset+13:offset+18]
         assert entry[18:20] == stamp[2:] and entry[22:26] == stamp, entry
-    for name, data in [("FILL0", bytes(1023)+b"123456"),
+    for name, data in [("plain.TXT", b"N"), ("FILL0", bytes(1023)+b"123456"),
                        ("FILL1", bytes(511)+b"PQ"+bytes(511)),
                        ("DATA.PRG", expected), (long_pc[0], b"A1"),
                        ("PC RENAME.TXT", b"B"), ("MY DIRECTORY/LONG FILE 02.PRG", b"ABCDEF")]:
@@ -279,10 +353,12 @@ quit
     image.write_bytes(bytes(737280))
     mon = [f'load "{work}/bench.prg" 0', "break c003", "trace exec 8:807c"]
     call("U0>M2")
+    call("N0:INVALID")
     call("N0:PCDISK,81")
     call("$", "c000", "formatted", 62)
     (fmt/"commands").write_text("\n".join(mon + ["quit", ""]))
     emulate(fmt, image)
+    assert (fmt/"monitor.log").read_bytes().count(b"A:74 ") == 2
     run("fsck.fat", "-n", image)
     raw = image.read_bytes()
     assert raw[43:54] == b"PCDISK     "
