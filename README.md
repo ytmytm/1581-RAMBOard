@@ -342,6 +342,12 @@ bytes, the C64 fast loader receives one byte per call to the original
 block transmitter at $E331. This keeps the writer buffer available.
 CBM mode retains the original linked-sector loader.
 
+See the [CBM and FAT12 LOAD timings](FAT12-USER-MANUAL.md#jiffydos-load-speed-on-cbm-and-fat12-disks)
+for matched stock and JiffyDOS pairs on the C64 and native C128.
+To reproduce them, build both FAT12 drive ROMs for each RAM size,
+set `C64_KERNAL` and `C128_KERNAL` to your JiffyDOS ROM paths as shown
+below, then run `python3 tests/fat12-load-bench.py`.
+
 #### C128 burst transfers
 
 The native C128 KERNAL sends `U0` followed by $1F and the filename.

@@ -223,6 +223,38 @@ Close all files first. A subsequent file operation reopens the volume at
 the root. Raw writes bypass FAT12 checks and can damage the filesystem.
 Use `n0:label,id` for a full PC format.
 
+### JiffyDOS LOAD speed on CBM and FAT12 disks
+
+On the C64, JiffyDOS sped up a repeated 4 KiB LOAD by **7.46–8.04×
+on CBM disks** and **3.75–4.14× on FAT12 disks**. The C64 JiffyDOS
+loader sends CBM data in blocks. The FAT12 version feeds the same
+transmitter one byte at a time. In native C128 mode the standard
+KERNAL already uses burst LOAD, so the extra gain was smaller.
+
+Each time below is in emulated PAL machine cycles. Speedup is the stock
+time divided by the JiffyDOS time for the same disk format.
+
+| Computer | Drive RAM | CBM stock | CBM JiffyDOS | Speedup | FAT12 stock | FAT12 JiffyDOS | Speedup |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| C64 | 8 KiB | 8,326,252 | 1,036,018 | **8.04×** | 8,569,341 | 2,282,704 | **3.75×** |
+| C64 | 16 KiB | 7,727,449 | 1,036,494 | **7.46×** | 8,291,855 | 2,003,463 | **4.14×** |
+| C128 native | 8 KiB | 1,136,968 | 997,825 | **1.14×** | 1,683,964 | 1,588,746 | **1.06×** |
+| C128 native | 16 KiB | 1,131,929 | 1,021,122 | **1.11×** | 1,433,920 | 1,329,913 | **1.08×** |
+
+Stock pairs the standard computer KERNAL with a 318045-02-based drive
+ROM. JiffyDOS pairs a 6.01 computer KERNAL with a 6.0-based drive ROM.
+Both drive builds include the FAT12 patches. The 16 KiB builds use the
+directory cache. The test selects CBM mode with `U0>M0` or PC mode with
+`U0>M2` before timing.
+
+The [VICE benchmark](tests/fat12-load-bench.py) loads the same
+`PAYLOAD` PRG from the root of each otherwise empty disk, using device 8
+and secondary address 1. It times the KERNAL LOAD call from $FFD5 to
+its return. After one initial LOAD it takes the median of five more.
+Each time it clears the destination and checks all 4096 bytes at
+$4000–$4FFF. File size, disk layout and head position can change these
+results. These measurements cover repeated LOADs in VICE only.
+
 ## 5. Data files
 
 The drive supports three readers, one writer or update channel, and the
