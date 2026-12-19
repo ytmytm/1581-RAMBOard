@@ -1,4 +1,5 @@
 """Native C128 KERNAL LOAD and raw burst comparison with an unmodified 1581."""
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -76,7 +77,9 @@ def check_burst(out, rom, ram, base, cbm, payload):
             load("$", "directory", 92, sa=0)
         (folder/"commands").write_text("\n".join(mon+["quit", ""]))
         with (folder/"vice.log").open("w") as log:
-            subprocess.run([src/"x128", "-default", "-pal", "-warp", "+sound",
+            subprocess.run([src/"x128", "-default",
+                            *(["-kernal", os.environ["C128_KERNAL"]] if "C128_KERNAL" in os.environ else []),
+                            "-pal", "-warp", "+sound",
                             "-directory", "vice/vice/data", "-drive8type", "1581", "-drive8truedrive",
                             "+trapdevice8", ("-" if ram else "+")+"drive8ram2000", "-dos1581",
                             out/rom if patched else Path("rom")/original, "-keybuf", "sys4864\n",

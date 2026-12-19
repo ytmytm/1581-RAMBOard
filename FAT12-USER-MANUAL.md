@@ -5,8 +5,14 @@ your Commodore 64 or 128 and a PC. Once you select PC mode, the drive handles
 FAT12 and you can use the usual Commodore BASIC commands.
 
 **Start with a copy of your disk.** Write support is experimental. The ROM
-has been tested in VICE with true drive emulation. Physical drives and
-high-speed transfers with a JiffyDOS host still need testing.
+has been tested in VICE with true drive emulation, including JiffyDOS
+6.01 on the C64 and C128. Physical drives still need testing.
+
+With JiffyDOS on both the C64 and the 1581, the fast loader does not
+check RUN/STOP during transfer. Let the transfer finish. With a standard
+C64 KERNAL or native C128 burst LOAD you can interrupt and retry.
+If JiffyDOS reports `?LOAD ERROR`, discard the partial load. Machine-code
+loaders should also check READST for errors even when carry is clear.
 
 ## 1. Getting started
 
@@ -85,6 +91,12 @@ Here is a listing from a disk created on a PC.
   formatted disk has 713 free clusters.
 - The drive displays `prg` for .PRG, `usr` for .USR and `seq` for all
   other files. These are hints based on the filename extension.
+- A trailing `<`, as in `prg<`, marks the FAT read-only attribute.
+  You can read a locked file. Replacing, updating, renaming or deleting
+  it returns error 26. Clear the attribute on a PC to unlock the file.
+  Hidden and system files remain visible. The drive preserves existing
+  file attributes and creates ordinary files with all attribute bits clear.
+  There is no Commodore splat (`*`) marker for incomplete files.
 
 ### Filenames and letter case
 
@@ -203,7 +215,8 @@ Use the same commands in BASIC 7.0. Close data files before `load` or
 `verify`. The C128 automatically requests burst transfer for program
 files. The drive looks up the file in the current FAT12 directory and
 transfers it in Commodore blocks. `load"$",8` uses the ordinary
-directory channel.
+directory channel. You can also use `dload`, `dsave`, `bload`, `bsave`
+and `directory`. After RUN/STOP you can retry LOAD immediately.
 
 Programs that issue raw burst commands access physical sectors directly.
 Close all files first. A subsequent file operation reopens the volume at
@@ -412,7 +425,7 @@ already open.
 |---|---|
 | 00 | Operation completed successfully. |
 | 01 | Result of a scratch command (`s:`). |
-| 20 | The drive could not read a sector. Check the medium and disk format. |
+| 20 | The drive could not read a sector. One bad sector can affect all nine sectors on that side of the track. If a standard C64 LOAD keeps retrying, press RUN/STOP. Discard the partial load. |
 | 26 | Check write protection, file attributes and the VFAT entry. |
 | 30 / 33 | Check command syntax, name length and allowed characters. |
 | 50 | Position outside the file. Check the length and open mode. |

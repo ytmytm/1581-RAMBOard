@@ -1,4 +1,5 @@
 """Exercise both PC ROMs through the C64 KERNAL, on disposable disks only."""
+import os
 from pathlib import Path
 import re
 import shutil
@@ -184,7 +185,9 @@ for ram in (0, 1):
     (out/"commands").write_text("\n".join(mon)+"\n")
     def emulate(logdir, image):
         with (logdir/"vice.log").open("w") as log:
-            subprocess.run([src/"x64sc", "-default", "-pal", "-warp", "+sound",
+            subprocess.run([src/"x64sc", "-default",
+                            *(["-kernal", os.environ["C64_KERNAL"]] if "C64_KERNAL" in os.environ else []),
+                            "-pal", "-warp", "+sound",
                             "-directory", "vice/vice/data", "-drive8type", "1581", "-drive8truedrive",
                             ("-" if ram else "+")+"drive8ram2000", "-dos1581", out/rom, "-8", image,
                             "-initbreak", "0xe5cd", "-moncommands", logdir/"commands", "-monlog",

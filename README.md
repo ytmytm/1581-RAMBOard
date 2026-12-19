@@ -320,18 +320,27 @@ PC code segment is as follows. This excludes separate gaps elsewhere in ROM.
 
 | ROM | 8 KiB RAM | 16 KiB RAM |
 |---|---:|---:|
-| 318045-02 | 1270 bytes | 1184 bytes |
-| JiffyDOS | 89 bytes | 3 bytes |
+| 318045-02 | 1272 bytes | 1186 bytes |
+| JiffyDOS | 91 bytes | 5 bytes |
 
 All four builds place validation routines in three ROM gaps at
 $C765–$C7C9, $CC02–$CCDA and $DC38–$DCE1 (488 bytes in total).
-The JiffyDOS builds also use $DDF0–$DFA9 for directory, character
-conversion and positioning routines, leaving another 86 bytes before $E000.
+The JiffyDOS builds also use $DDF0–$DFF2 for directory, character
+conversion, positioning and fast transfers, leaving 13 bytes before $E000.
 
 The packed FAT entry arithmetic was checked against
 [Linux fatent.c](https://github.com/torvalds/linux/blob/master/fs/fat/fatent.c)
 and [FatFs get_fat and put_fat](https://github.com/zephyrproject-rtos/fatfs/blob/master/ff.c).
 The tests exercise the split entries at clusters 341 and 682.
+
+#### JiffyDOS transfers in PC mode
+
+JiffyDOS 1581 has separate fast paths for TALK and LISTEN. Its fast
+loader follows CBM sector links. In PC mode the hooks at $E0F8, $E1D2
+and $E1F8 route the data through the FAT stream. After the two address
+bytes, the C64 fast loader receives one byte per call to the original
+block transmitter at $E331. This keeps the writer buffer available.
+CBM mode retains the original linked-sector loader.
 
 #### C128 burst transfers
 
@@ -553,6 +562,62 @@ damaged root. The test expects mount error 74, then quick formats each
 image, remounts it, checks the rebuilt metadata and compares the entire
 data area with the original before running `fsck.fat -n`.
 
+Run the [additional VICE tests](tests/fat12-edge.py) after building the
+corresponding FAT12 ROM. They also require `mattrib` and `mtype` from mtools.
+
+```sh
+python3 tests/fat12-edge.py 0        # 318045-02, 8 KiB
+python3 tests/fat12-edge.py 1        # 318045-02, 16 KiB
+python3 tests/fat12-edge.py 0 jiffy  # JiffyDOS, 8 KiB
+python3 tests/fat12-edge.py 1 jiffy  # JiffyDOS, 16 KiB
+```
+
+To test with your own JiffyDOS host ROMs, set the following variables
+before running the Python tests. Unset them to use the VICE defaults.
+
+```sh
+export C64_KERNAL="$PWD/rom/JiffyDOS_C64.bin"
+export C128_KERNAL="$PWD/rom/JiffyDOS_C128.bin"
+python3 tests/fat12.py jiffy
+python3 tests/fat12-edge.py 0 jiffy
+python3 tests/fat12-edge.py 1 jiffy
+```
+
+The C64 and C128 JiffyDOS 6.01 KERNALs passed the FAT12 file tests
+with both drive ROM families and both RAM sizes. Native C128 tests
+included burst LOAD, VERIFY and BASIC 7.0 file commands.
+
+With JiffyDOS 6.01 on the C64 and a JiffyDOS drive, the fast loader
+does not call $FFE1 during the transfer. The test sets STKEY after
+257 bytes, checks that the file loads completely and counts 4096 calls
+to $E331 for the 4096 payload bytes. Separate tests with both RAM sizes
+checked PRGs from 3 to 4098 bytes, including lengths 511 through 515.
+On a native D81 the original and patched JiffyDOS drives both loaded a
+4096-byte payload, saved 256 bytes and loaded them back.
+
+With the standard KERNAL, all four builds passed. The monitor sets
+the KERNAL STOP latch at $FFE1 after the first 257 bytes, verifies a partial transfer and retries
+LOAD immediately on C64 and C128. The tests also cover write-protected
+images, FAT attributes, BASIC 7.0 file commands, 40 seeded file operations
+and 40 VFAT names sharing the same first 16 characters. The latter
+check includes opening files around the transition from #Z to #10.
+
+Additional manual tests on all four builds used a temporary VICE build
+that inverted bit 0 of the data CRC in `drive/iec/fdd.c` before emitting
+the low CRC byte of one 512-byte sector. The image itself was unchanged.
+With the first file at LBA 14, faults at LBA 0, 1 or 7 caused error 20
+at mount, 9 or 14 at OPEN, and 18 or 22 on a seek to byte 2048.
+A mid-LOAD CRC fault on LBA 18 produced drive error 20. The stock C64 KERNAL
+kept retrying until RUN/STOP. Native C128 burst returned with carry set.
+Both could then load another file on a good track side without a reset.
+On the C64 with JiffyDOS at both ends, the same fault gave ST=$42
+and BASIC reported `?LOAD ERROR`. Machine code should check READST
+even if LOAD returns with carry clear. The next LOAD from a good track
+side succeeded with both RAM sizes.
+On a write-protected disk, V returned 00 for a clean volume and 26 when
+an orphan cluster required a FAT write. A PETSCII graphics filename
+($B0 $C0 $AE followed by .TXT) returned 33 and left the disk unchanged.
+
 The [C128 regression](tests/fat12_burst.py) uses a native
 [KERNAL client](tests/fat12-burst.asm) in x128. It compares CBM LOAD,
 QUERY DISK FORMAT, physical reads on both sides and a final-sector
@@ -584,8 +649,7 @@ reading returned 70 and preserved the original bytes.
 Both stock-based PC builds also passed the CBM directory,
 file, media change, reset and partition checks from the read benchmark.
 The 8 KiB PC build includes the media-change hooks without the RAMBOard
-cache. These are emulator results. Real drives and the JiffyDOS
-host fast-transfer protocol remain untested.
+cache. These are emulator results. Real drives remain untested.
 
 For the hardware session, record the controller and J1 position, then
 compare long seeks and repeated directory reads with the original ROM.

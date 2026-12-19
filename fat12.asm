@@ -19,6 +19,12 @@
     jsr pcPut
 
 #if ROM1581_JIFFYDOS
+.pc = $e0f8 "JiffyDOS TALK"
+    jmp jiffyTalk
+.pc = $e1d2 "JiffyDOS GET"
+    jsr pcGet
+.pc = $e1f8 "JiffyDOS LISTEN"
+    jsr jiffyPut
 .segment PC [start=$e446, max=$fefe]
 #else
 .segment PC [start=$ddf0, max=$feff]
@@ -1564,6 +1570,12 @@ listLine:
     sta line+20,x
     lda prg+2,y
     sta line+21,x
+    lda record+11
+    lsr
+    bcc !+
+    lda #$3c             // CBM locked file marker
+    sta line+22,x
+!:
     rts
 listEnd:
     :wordSet(cluster,2)
@@ -2122,9 +2134,6 @@ finishWrite:
     dex
     bpl !-
     :wordCopy(first,record+26)
-    lda record+11
-    ora #$20
-    sta record+11
     lda sizeLo+writerSlot
     sta record+28
     lda sizeMid+writerSlot
@@ -2166,8 +2175,6 @@ initEntry:
     sta record,x
     dex
     bpl !-
-    lda #$20
-    sta record+11
     lda lowerBits
     sta record+12
     ldx #11
@@ -3502,6 +3509,50 @@ seekOffset:
     rts
 
 #if ROM1581_JIFFYDOS
+// JiffyDOS normally bypasses GET/PUT and follows CBM buffer links.
+// Keep its wire protocol, but advance the selected FAT stream instead.
+jiffyPut:
+    ldx mode
+    beq !rom+
+    cli
+    jmp pcPut
+!rom:
+    jmp $e3c8
+jiffyTalk:
+    ldx mode
+    bne !pc+
+    asl
+    bpl !normal+
+    jmp $e0fb
+!normal:
+    jmp $e153
+!pc:
+    asl
+    bmi !load+
+    jmp $e1c1
+!load:
+    // The host has read the load address. Send one-byte blocks from
+    // CHNDAT via ($4a),Y with Y=$ff. No extra buffer or CBM links.
+    jsr $e0b9
+!loop:
+    ldx $50
+    txa
+    clc
+    adc #<(value+1)
+    sta $4a
+    lda #>(value-$ff)
+    sta $4b
+    ldy #$ff
+    jsr $e331
+    cli
+    jsr pcGet
+    sei
+    ldx $50
+    lda ready,x
+    bmi !loop-
+    jsr $e14b
+    jsr $e14b
+    jmp $e148
 .if (* > $e000) .error "JiffyDOS directory helpers exceed free ROM"
 #endif
 
@@ -3770,6 +3821,7 @@ burstData:
     sta ready
     lda #0
     sta active
+    sta $cd            // ATN can skip the normal command buffer reset.
     lda #$80
     sta $3c
 !block:
