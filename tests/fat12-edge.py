@@ -8,6 +8,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+stress = "--stress" in sys.argv
 ram = int(sys.argv[1])
 rom = Path("build") / ("directory" if ram else "stock-ram") / "fat12"
 rom /= "JiffyDOS_1581-patched.bin" if "jiffy" in sys.argv else "1581-318045-02-patched.bin"
@@ -48,7 +49,8 @@ def emulate(label, commands, ro=False, keys=None):
                         "-drive8type", "1581", "-drive8truedrive", "+trapdevice8",
                         ("-" if ram else "+")+"drive8ram2000", "-dos1581", rom, *options,
                         "-moncommands", folder/"commands", "-monlog", "-monlogname", folder/"monitor.log",
-                        "-limitcycles", "180000000"], check=True, stdout=log, stderr=log, timeout=180)
+                        "-limitcycles", "2400000000" if stress else "180000000"],
+                       check=True, stdout=log, stderr=log, timeout=1500 if stress else 180)
     if ro:
         assert disk.read_bytes() == base.read_bytes()
     print(label, flush=True)
@@ -62,9 +64,10 @@ def basic(label, lines, expected, ro=False):
         print('10 open15,8,15,"u0>m2":gosub5000', file=f)
         for i, line in enumerate(lines, 11):
             print(i, line+":gosub5000", file=f)
-        print("200 close15:sys49155", file=f)
-        print("5000 input#15,e,m$,t,s:poke16384+i,e:i=i+1:return", file=f)
+        print("4000 close15:sys49155", file=f)
+        print("5000 input#15,e,m$,t,s:poke50176+i,e:i=i+1:return", file=f)
     run("petcat", "-w2", "-o", program, "--", source)
+    # The long BASIC program extends beyond $4000. Keep results at $c400.
     end = 2047 + program.stat().st_size
     folder = emulate(label, f'''load "{program}" 0
 > 002d {end%256:02x} {end//256:02x}
@@ -76,7 +79,7 @@ trace exec 8:807c
 > 0277 52 55 4e 0d
 > 00c6 04
 g
-bsave "@OUT/status" 0 c:4000 c:4107
+bsave "@OUT/status" 0 c:c400 c:c5ff
 load "{work}/bench.prg" 0
 > c100 01 24
 g c000
@@ -267,7 +270,7 @@ rng = random.Random(1581)
 files = {}
 lines = []
 expected = []
-for i in range(40):
+for i in range(320 if stress else 40):
     op = rng.choice("amrsw") if files else "w"
     new = f"f{i}.bin"
     old = rng.choice(sorted(files)) if files else None
@@ -306,10 +309,30 @@ for i in range(1, 41):
     name = "abcdefghijklmn"[:15-len(suffix)]+"#"+suffix
     aliases.append(name.upper().encode())
     if i in probes:
-        lines.append(f'open2,8,2,"{name},r":get#2,x$:poke16640+{probes.index(i)},asc(x$+chr$(0)):close2')
+        lines.append(f'open2,8,2,"{name},r":get#2,x$:poke50432+{probes.index(i)},asc(x$+chr$(0)):close2')
 folder = basic("collisions", lines, [0]*len(lines))
 assert (folder/"status").read_bytes()[256:262] == bytes(probes)
 names = re.findall(b'"([^"]+)"', (folder/"dir").read_bytes())
 assert [bytes(c & 127 for c in s) for s in names[-40:]] == aliases
+assert (folder/"copy.img").read_bytes() == base.read_bytes()
+
+# Test all secondary addresses, including a full set of open channels.
+lines = [f'open2,8,{sa},"test.prg,r":get#2,a$:close2' for sa in range(15)]
+expected = [0]*len(lines)
+lines += ['open2,8,2,"test.prg,r"', 'open3,8,3,"lock.prg,r"', 'open4,8,14,"hidden.txt,r"',
+          'open5,8,13,"out.seq,w"', 'open6,8,6,"test.prg,r"', 'close6:close3',
+          'open6,8,6,"lock.prg,r"', 'get#4,a$:print#5,a$;:close5:close2:close4:close6']
+folder = basic("channels", lines, expected+[0, 0, 0, 0, 70, 0, 0, 0])
+assert subprocess.check_output(["mtype", "-i", folder/"copy.img", "::out.seq"]) == b"H"
+
+# A literal 16-character name on the PC can look like a shortened name.
+run("mmd", "-i", base, "::HASH")
+add("HASH/abcdefghijklmnop long.txt", b"FIRST")
+add("HASH/abcdefghijklmn#1", b"SECOND")
+add("HASH/literal#1.txt", b"THIRD")
+folder = basic("hash", ['print#15,"cd:hash"',
+                        'open2,8,2,"abcdefghijklmn#1,r":get#2,a$:poke50432,asc(a$):close2',
+                        'open2,8,2,"literal#1.txt,r":get#2,a$:poke50433,asc(a$):close2'], [0]*3)
+assert (folder/"status").read_bytes()[256:258] == b"FT"
 assert (folder/"copy.img").read_bytes() == base.read_bytes()
 print("OK", flush=True)

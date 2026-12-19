@@ -325,7 +325,9 @@ prepareGeometry:
 !:
     lda #0
     sta $25
-    rts
+    // X is still job slot 0. Refresh $01fa with native DETWP ($b6)
+    // so a previous empty or protected disk cannot block writes.
+    jmp $8ef8
 checkBPB:
     jsr prepareGeometry
     :wordSet(lba,0)

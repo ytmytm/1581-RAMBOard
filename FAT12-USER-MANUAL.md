@@ -479,7 +479,7 @@ already open.
 |---|---|
 | 00 | Operation completed successfully. |
 | 01 | Result of a scratch command (`s:`). |
-| 20 | The drive could not read a sector. One bad sector can affect all nine sectors on that side of the track. If a standard C64 LOAD keeps retrying, press RUN/STOP. Discard the partial load. |
+| 20 | The controller reported a disk error. This can happen during SAVE too. One bad sector can affect all nine sectors on that side of the track. If a standard C64 LOAD keeps retrying, press RUN/STOP. Discard the partial load. |
 | 26 | Check write protection, file attributes and the VFAT entry. |
 | 30 / 33 | Check command syntax, name length and allowed characters. |
 | 50 | Position outside the file. Check the length and open mode. |
@@ -495,6 +495,13 @@ already open.
 The drive code on channel 15 and the BASIC variable `st` have different
 meanings. For example, `st=64` after reading signals the end of the
 stream. Drive error 64 on channel 15 indicates a file type or mode problem.
+
+### Error 20 after SAVE or CLOSE
+
+Stop writing and check the disk on a PC. A failed write can leave
+different FAT copies or clusters allocated without a directory entry.
+If the copies disagree, the drive refuses to mount the disk and reports
+74. Make a backup before attempting repairs.
 
 ### Error 72 even when blocks are free
 

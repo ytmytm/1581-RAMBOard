@@ -1,4 +1,4 @@
-"""Compare matched stock and JiffyDOS LOAD or --save on FAT12 and CBM disks."""
+"""Compare matched stock and JiffyDOS LOAD or --save on FAT12 and CBM disks (PAL or --ntsc)."""
 import os
 from pathlib import Path
 import shutil
@@ -81,7 +81,7 @@ def measure(native, ram, pc, jiffy):
         mon += [("> 1500" if native else "> c100")+" 03 55 30 1c", "g 1300" if native else "g c150"]
     (folder/"commands").write_text("\n".join(mon+["quit", ""]))
     with (folder/"vice.log").open("w") as log:
-        subprocess.run([machine, "-default", "-pal", "-warp", "+sound", "-directory", "vice/vice/data",
+        subprocess.run([machine, "-default", "-ntsc" if "--ntsc" in sys.argv else "-pal", "-warp", "+sound", "-directory", "vice/vice/data",
                         "-drive8type", "1581", "-drive8truedrive", "+trapdevice8",
                         ("-" if ram else "+")+"drive8ram2000", "-dos1581", rom, *options,
                         "-moncommands", folder/"commands", "-monlog", "-monlogname", folder/"monitor.log",

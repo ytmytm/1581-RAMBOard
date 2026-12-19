@@ -320,8 +320,8 @@ PC code segment is as follows. This excludes separate gaps elsewhere in ROM.
 
 | ROM | 8 KiB RAM | 16 KiB RAM |
 |---|---:|---:|
-| 318045-02 | 1269 bytes | 1183 bytes |
-| JiffyDOS | 88 bytes | 2 bytes |
+| 318045-02 | 1267 bytes | 1181 bytes |
+| JiffyDOS | 86 bytes | 0 bytes |
 
 All four builds place validation routines in three ROM gaps at
 $C765–$C7C9, $CC02–$CCDA and $DC38–$DCE1 (488 bytes in total).
@@ -703,6 +703,81 @@ Both stock-based PC builds also passed the CBM directory,
 file, media change, reset and partition checks from the read benchmark.
 The 8 KiB PC build includes the media-change hooks without the RAMBOard
 cache. These are emulator results. Real drives remain untested.
+
+### Additional FAT12 compatibility tests
+
+The [media test](tests/fat12-media.py) boots a native C128 with an empty
+1581 at device 9. It inserts a writable disk, a locked disk and another
+writable disk, allowing about 1.49 seconds of emulated time both without
+a disk and after insertion. BLOAD must read the same 4096 bytes each
+time. BSAVE must return 00, 26 and 00 and leave the locked image intact.
+The original FAT12 patch retained an old write-protect result at $01FA
+after booting with an empty drive. The first SAVE could fail with 20
+even when LOAD worked. PC mode now uses the native DETWP routine at
+$8EF8 to refresh that byte when setting up the disk geometry.
+
+Run these examples from the repository root. For stock KERNALs, unset
+the host ROM variables. For matched JiffyDOS tests, set both as above.
+
+```sh
+python3 tests/fat12-media.py 0
+python3 tests/fat12-media.py 1
+# With C64_KERNAL and C128_KERNAL set to JiffyDOS 6.01
+for ram in 0 1; do
+    python3 tests/fat12-media.py "$ram" jiffy
+    python3 tests/fat12-wedge.py "$ram"
+    python3 tests/fat12-edge.py "$ram" jiffy --stress
+done
+python3 tests/fat12-load-bench.py --ntsc
+python3 tests/fat12-load-bench.py --ntsc --save
+```
+
+The [wedge test](tests/fat12-wedge.py) types JiffyDOS commands on C64
+and native C128. It checks directory changes, SAVE, rename, LOAD,
+scratch and device 8 to 9 copying with `@X9` and `*"TEST.PRG"PRG`.
+It compares the source and destination with the original PRG.
+The edge test covers secondary addresses 0–14, three readers alongside
+a writer, error 70 on a fourth reader and reuse after CLOSE. It also
+checks a literal `#1` and a PC name matching a generated shortcut.
+`--stress` increases the seeded sequence from 40 to 320 operations in
+one BASIC session. The monitor records the status of each operation
+and the host checks the final files against a model.
+
+Additional VICE results on disposable images:
+
+- Both C64 and C128 passed NTSC LOAD and SAVE with matched stock and
+  JiffyDOS pairs on both disk formats and RAM sizes. The C128 test used
+  the same 6.01 KERNAL as PAL. Native BLOAD and BSAVE worked in bank 1.
+  A burst load followed by GO64 and a C64 LOAD returned identical data.
+- JiffyDOS on C64 and C128 worked with devices 9, 10 and 11. Two
+  16 KiB drives copied a 4098-byte PRG from CBM to FAT12, FAT12 to
+  CBM and FAT12 to FAT12. Plus/4 passed DIRECTORY, LOAD, DSAVE and
+  DLOAD with stock and region-specific JiffyDOS KERNALs on PAL and NTSC.
+  Stock C16 and a VIC-20 with 24 KiB expansion passed LOAD and SAVE.
+- CBM FileBrowser 1.6 on C64 listed the volume, opened a subdirectory,
+  returned to its parent and launched a BASIC program that read a
+  second file. Its empty `CD:` at startup triggered error 33 in the
+  monitor. The browser continued normally.
+- All four builds switched CBM → FAT12 → CBM → FAT12 → CBM with
+  directory reads, SAVE, LOAD and SCRATCH. A native partition and
+  both roots held different data under the same name. Invalid VFAT
+  checksums, missing slots and an orphaned long name left the valid
+  8.3 entries readable and the image unchanged.
+- Images from mkfs.fat, mformat and the [FreeDOS 1.3 Floppy Edition](https://www.ibiblio.org/pub/micro/pc-stuff/freedos/files/distributions/1.3/official/FD13-FloppyEdition.zip)
+  were readable. The C64 listed all eleven 720 KiB FreeDOS disks
+  and read one complete file per disk through a sequential channel.
+  The bytes matched mtools and all images remained unchanged.
+- All four builds saved a 24 KiB payload across a gap in the free
+  space. C64 JiffyDOS wrote a 128 KiB stream in two extents with both
+  RAM sizes. In both tests the saved bytes and the intervening file
+  matched the originals.
+- A temporary VICE build injected a WD1770 record-not-found
+  error during SAVE on the first FAT, second FAT and root directory
+  writes separately. All six cases reported 20. The first FAT failure
+  left a consistent filesystem. The second left different FATs.
+  A failed directory write left five unreferenced clusters.
+
+### Hardware checks
 
 For the hardware session, record the controller and J1 position, then
 compare long seeks and repeated directory reads with the original ROM.
