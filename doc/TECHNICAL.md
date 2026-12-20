@@ -636,7 +636,7 @@ $CFE8        90                B0                Enable from cylinder 43
 $CFFA        B0                90                Skip enable below cylinder 43
 ```
 
-The media checks occupy `$DD00–$DD38` in cylinder mode. A disk change
+The media checks occupy `$DCFD–$DD34` in cylinder mode. A disk change
 can precede the periodic poll at `$CE39`. Check the line before auto-init,
 before a step can acknowledge it and before serving a cache hit. The
 combined build also clears the directory tags.

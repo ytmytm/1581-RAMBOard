@@ -3836,6 +3836,32 @@ vSweep:
     jmp $804c
 .if (* > $c7ca) .error "FAT12 sweep overlaps ROM signature"
 
+// Loaders probe the drive with UI before opening a file. Return the ROM's
+// own banner without a native warm start, which would lose the FAT state.
+.segment Directory
+identifyPC:
+    lda cmd+1
+    cmp #$49             // UI or U9, optionally followed by CR
+    beq !length+
+    cmp #$39
+    bne !other+
+!length:
+    ldx $cd
+    cpx #2
+    beq !banner+
+    cpx #3
+    bne !other+
+    lda cmd+2
+    cmp #13
+    bne !other+
+!banner:
+    ldy #0
+    sty $4d
+    lda #$73
+    jmp $805d            // Normal DOS completion with T/S = 0, LED off
+!other:
+    jmp textCommand
+
 // Native C128 LOAD uses U0 + $1f, not an ordinary IEC OPEN.
 // Keep binary U0 parameters intact (including a final $0d).
 .segment PCVectors
@@ -3857,7 +3883,7 @@ burstCommand:
 !raw:
     jmp rawBurst
 !return:
-    jmp textCommand
+    jmp identifyPC
 !fast:
     lda #8
     bit $76
@@ -4014,7 +4040,7 @@ rawBurst:
     and #$fb
     sta $76
     jmp $baf7          // Native burst error handshake (status $0b).
-.if (* > $dd00) .error "Raw burst exceeds free ROM"
+.if (* > DirectoryStart) .error "Raw burst overlaps directory cache code"
 
 .pc = $c7ca "PC mode selection"
 burstUtility:

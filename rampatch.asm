@@ -37,7 +37,7 @@
 #if RAMBOARD || FAT12
 .eval patchSegments += ",Directory,Lookup,Media,AutoInit,MediaStep"
 #if RAMBOARD && !CYLINDER_ONLY
-.eval patchSegments += ",Scan,Fill"
+.eval patchSegments += ",Scan,Fill,JobFilter"
 #endif
 #if FULL_CYLINDER
 .eval patchSegments += ",PatchCB92,PatchCF5A,PatchCF15,PatchDispatch,PatchC9exit,PatchC6exit,PatchC129,PatchC571,PatchC59E,PatchFinish,PatchPhysical,PatchBurst,MainPatch"
@@ -319,6 +319,87 @@ VerifyBoth:
 
 .segment Scan [start=$c0de]
     jmp scanJob
+// $C0CA accepts only jobs with bit 7 set. The lookup at $C0E5
+// therefore starts at $C267, leaving the low half of cmdindex unused.
+.segment JobFilter [start=$c1e7, max=$c266]
+scanJob:
+    sty $83
+    tax
+    cmp #$80
+    beq dispatchJob
+    cmp #$aa             // TREAD for JiffyDOS and burst LOAD
+    beq dispatchJob
+    cmp #$90
+    beq logicalWrite
+    cmp #$a2
+    beq flushTrack
+    cmp #$c0             // RESTORE, execute buffer or format
+    bcs clearTags
+    // Motor controls and SEEK, then DISKIN, LEDs and SIDE.
+    cmp #$84
+    bcc clearTags
+    cmp #$8e
+    bcc dispatchJob
+    cmp #$92
+    bcc clearTags
+    cmp #$9e
+    bcc dispatchJob
+    // Physical reads, seeks and DETWP.
+    cmp #$a4
+    beq dispatchJob
+    cmp #$a8
+    beq dispatchJob
+    cmp #$b0
+    beq dispatchJob
+    cmp #$b2
+    beq dispatchJob
+    cmp #$b6
+    beq dispatchJob
+    cmp #$b8
+    beq dispatchJob
+clearTags:
+    jsr invalidate
+dispatchJob:
+    jmp $c0e1
+
+logicalWrite:
+    // $99 is set later at $C0E3. Match both logical track and sector.
+    tya
+    asl
+    tay
+    lda $0c,y
+    cmp #Slots
+    bcs restoreJob
+    tax
+    lda $0b,y
+    cmp Tags,x
+    bne restoreJob
+    lda #0
+    sta Tags,x
+restoreJob:
+    ldy $83
+    ldx $02,y
+    jmp $c0e1
+
+flushTrack:
+    // TRKWRT uses cachetrk, including forced burst dumps. Tags are
+    // one-based and can belong to different partitions.
+    bit $87              // No dirty buffer left on the second scan.
+    bpl dispatchJob
+    ldx #Slots-1
+!loop:
+    lda Tags,x
+    sec
+    sbc #1
+    cmp $95
+    bne !next+
+    lda #0
+    sta Tags,x
+!next:
+    dex
+    bpl !loop-
+    bmi restoreJob
+
 .segment Fill [start=$cf84]
     jsr copyRead
 #endif
@@ -334,7 +415,8 @@ VerifyBoth:
 .segment MediaStep [start=$cd8a]
     jsr beforeStep
 
-.segment Directory [start=$dd00, max=$ddff]
+.const DirectoryStart = $dcfd
+.segment Directory [start=DirectoryStart, max=$ddef]
 // DOS can start OPEN before the next periodic controller poll. Sample the
 // media line before auto-init can reuse the previous disk header or BAM.
 checkMedia:
@@ -366,37 +448,6 @@ discardDisk:
     rts
 
 #if RAMBOARD && !CYLINDER_ONLY
-// A logical WRITE changes one 256-byte sector. Special controller jobs
-// can affect a whole track or the medium, so drop every tag for those.
-scanJob:
-    sty $83
-    tax
-    cmp #$80
-    beq dispatchJob
-    cmp #$90
-    beq logicalWrite
-    cmp #$94             // LED controls
-    bcc clearTags
-    cmp #$9c
-    bcc dispatchJob
-clearTags:
-    jsr invalidate
-dispatchJob:
-    jmp $c0e1
-logicalWrite:
-    // $99 is set later at $C0E3. X still holds the opcode for $C0E1.
-    tya
-    asl
-    tay
-    lda $0c,y
-    cmp #Slots
-    bcs !done+
-    tay
-    lda #0
-    sta Tags,y
-!done:
-    ldy $83
-    jmp $c0e1
 invalidate:
     tya
     pha
@@ -447,8 +498,7 @@ miss:
 cacheRead:
     bit $4000
     bmi !present+
-    jsr discardDisk
-    rts                  // controller miss; let the ROM handle the medium
+    jmp discardDisk      // Controller miss. Let the ROM handle the medium.
 !present:
 #if RAMBOARD && !CYLINDER_ONLY
     jsr candidate

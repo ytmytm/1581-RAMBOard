@@ -66,6 +66,9 @@ def measure(host, ram, pc, jiffy):
     call = code.index(b"\x20\xd8\xff" if save else b"\x20\xd5\xff")
     after = int.from_bytes(code[:2], "little") + call - 2 + 3
     mon += [f"trace exec c:{vector}", f"trace exec c:{after:04x}"]
+    check_cache = ram and not pc and not save
+    if check_cache:
+        mon.append("trace exec 8:ce7e")  # A = target cylinder before SEEK.
     if save:
         if c64:
             # Extend the C64 test SAVE from 256 to 4096 bytes.
@@ -106,6 +109,12 @@ def measure(host, ram, pc, jiffy):
                     assert b"X:00 Y:50 " in line, line
             times.append(int(line.split()[-1]))
     assert len(times) == 12, folder
+    if check_cache:
+        # PAYLOAD fits on one track side outside the directory. After
+        # the first LOAD both the directory and file should be cached.
+        transfers = trace.split(b".C:ffd5 ")[1:]
+        assert len(transfers) == 6 and b".8:ce7e " in transfers[0], folder
+        assert all(b".8:ce7e " not in transfer for transfer in transfers[1:]), folder
     for i in range(6):
         result = folder/str(i)
         if save:

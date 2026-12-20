@@ -367,19 +367,22 @@ calculated before rounding.
 |---|---:|---|---:|---:|---:|---:|---:|---:|
 | C64 | 8 KiB | CBM | 8.45 | 1.05 | **8.04×** | 7.23 | 3.79 | **1.91×** |
 | C64 | 8 KiB | FAT12 | 8.70 | 1.37 | **6.34×** | 7.72 | 4.33 | **1.78×** |
-| C64 | 16 KiB | CBM | 7.84 | 1.05 | **7.46×** | 7.23 | 3.78 | **1.91×** |
-| C64 | 16 KiB | FAT12 | 8.41 | 1.11 | **7.60×** | 7.72 | 4.31 | **1.79×** |
+| C64 | 16 KiB | CBM | 7.84 | 0.46 | **17.00×** | 7.23 | 3.78 | **1.91×** |
+| C64 | 16 KiB | FAT12 | 8.41 | 1.11 | **7.59×** | 7.75 | 4.31 | **1.80×** |
 | C128 native | 8 KiB | CBM | 1.15 | 1.01 | **1.14×** | 5.34 | 4.08 | **1.31×** |
 | C128 native | 8 KiB | FAT12 | 1.71 | 1.61 | **1.06×** | 5.90 | 4.63 | **1.27×** |
-| C128 native | 16 KiB | CBM | 1.15 | 1.04 | **1.11×** | 5.34 | 4.08 | **1.31×** |
+| C128 native | 16 KiB | CBM | 0.55 | 0.44 | **1.26×** | 5.34 | 4.08 | **1.31×** |
 | C128 native | 16 KiB | FAT12 | 1.46 | 1.35 | **1.08×** | 5.90 | 4.63 | **1.27×** |
 | Plus/4 | 8 KiB | CBM | 8.49 | 1.09 | **7.81×** | 8.90 | 4.23 | **2.10×** |
 | Plus/4 | 8 KiB | FAT12 | 8.72 | 1.41 | **6.17×** | 9.51 | 4.75 | **2.00×** |
-| Plus/4 | 16 KiB | CBM | 7.88 | 1.09 | **7.23×** | 8.91 | 4.26 | **2.09×** |
-| Plus/4 | 16 KiB | FAT12 | 8.46 | 1.13 | **7.49×** | 9.52 | 4.81 | **1.98×** |
+| Plus/4 | 16 KiB | CBM | 7.88 | 0.49 | **16.21×** | 8.91 | 4.26 | **2.09×** |
+| Plus/4 | 16 KiB | FAT12 | 8.47 | 1.13 | **7.50×** | 9.49 | 4.81 | **1.97×** |
 
 Each result is the median of runs 2–6. LOAD reads the same PRG each
-time. SAVE creates a new file each time. The manual gives the exact
+time. On this CBM disk it fits on one side of track 39. With 16 KiB,
+the repeated LOADs need no seeks because both the directory entry and
+the data are cached. Larger files can still require head movement.
+SAVE creates a new file each time. The manual gives the exact
 [LOAD cycle counts](FAT12-USER-MANUAL.md#jiffydos-load-speed-on-cbm-and-fat12-disks)
 and [SAVE cycle counts](FAT12-USER-MANUAL.md#jiffydos-save-speed-on-cbm-and-fat12-disks).
 To reproduce them, build both FAT12 drive ROMs for each RAM size,
@@ -396,7 +399,7 @@ python3 tests/fat12-load-bench.py --plus4 --save
 ```
 
 With the NTSC KERNAL and `--ntsc` (1,789,772 cycles/s), Plus/4 FAT12
-LOAD sped up by 6.33× with 8 KiB and 7.60× with 16 KiB. SAVE sped up
+LOAD sped up by 6.33× with 8 KiB and 7.59× with 16 KiB. SAVE sped up
 by 2.09× with either RAM size. After the last CBM SAVE and cache flush,
 the Plus/4 benchmark lets the drive finish writing the directory before
 VICE exits. This wait is outside the timed interval.
@@ -409,7 +412,7 @@ Other channels and directory writes still flush each sector immediately.
 For the first 4098-byte PRG in the benchmark, the C64 JiffyDOS trace
 showed 4 entries to $C600 instead of 16. Median SAVE time fell from
 10,064,718 to 4,267,803 cycles with 8 KiB and from 10,064,710 to
-4,250,233 cycles with 16 KiB.
+4,250,207 cycles with 16 KiB.
 
 #### C128 burst transfers
 
@@ -555,9 +558,23 @@ sectors 0–10. Track tags start at `$3F00`. The ROM uses the current
 directory track in `$022B`, including inside a partition.
 
 A successful logical read fills the slot on demand. A hit copies the sector
-into the DOS job buffer. A logical write invalidates its sector-number slot
-across tracks. Special controller jobs that can change disk contents or
-geometry invalidate all slots. Media-change handling also discards old data before DOS can
+into the DOS job buffer. JiffyDOS fast LOAD and native C128 burst LOAD
+also use TREAD_DV (`$AA`) to read file data directly from the controller
+buffer. This job keeps the directory slots valid and still returns the
+controller buffer offset to the loader.
+
+A logical write (`$90`) invalidates a slot only when both the logical track
+and sector match. A dirty controller buffer flush (`$A2`) drops all slots
+on the target cylinder, including for a forced burst dump. A SAVE that
+updates the directory can therefore still require a trip back to track 40.
+Physical reads, motor and LED controls, side selection, seeks and write
+protect checks preserve the slots. Reset, RESTORE, formatting, raw writes
+and buffer execution still invalidate the entire directory cache.
+
+The filter occupies `$C1E7–$C264` in the unused half of the job table.
+The branch at `$C0CA` accepts only codes with bit 7 set, so the first
+entry read by `$C0E5` is at `$C267`.
+Media-change handling also discards old data before DOS can
 reuse the previous disk header. The [full-cylinder implementation notes](doc/TECHNICAL.md)
 describe the optional two-sided track buffer.
 
@@ -576,6 +593,11 @@ make vice-build
 ```
 
 ### CBM mode compatibility
+
+Run `python3 tests/cache-jobs.py build/directory/*.bin` on 16 KiB
+directory-cache builds. The VICE monitor tests the scanner before
+dispatch, checking cache tags and the job code and slot in X and Y.
+The test uses a disposable D81 and stops before executing each injected job.
 
 Local PAL true-drive tests used D81 images with both 318045-02 and
 JiffyDOS, each with 8 and 16 KiB of drive RAM. For each combination
@@ -599,6 +621,15 @@ loaded its payload at least twice and checked every copy byte for byte.
   of the 1581 serial 1-bit loader at drive address $0500. Two passes
   through B1 (raw) and E1 (Exomizer) each produced the original 8000-byte
   bitmap at $2000–$3F3F.
+
+On a 16 KiB JiffyDOS drive, the second Parobek SJL264 LOAD of AMAUROTE
+used to seek to DOS track 40 before reading data tracks 39, 38 and 37.
+With the TREAD_DV fix, both SJL264 and ordinary IEC went straight to
+track 39 with FAT12 compiled in or out. A separate 4 KiB SJL264 test
+needed no seek on the second LOAD, even after 5.5 seconds of idle time.
+Swapping in a disk with the same ID and filename returned the new data.
+The [LOAD benchmark](tests/fat12-load-bench.py) checks that the five
+repeat LOADs of its single-side CBM file issue no SEEK commands.
 
 These results cover CBM disks only. GEOS 64 also reached the DeskTop
 main loop in all 12 configurations with identical screenshots and driver
@@ -714,7 +745,7 @@ does not call $FFE1 during the transfer. The test sets STKEY after
 for 4096 bytes (254, fifteen blocks of 256, then two bytes).
 Compared with the byte-at-a-time version in `0b66018`, median repeat
 LOAD time fell from 2,282,704 to 1,350,534 cycles with 8 KiB and from
-2,003,463 to 1,091,089 with 16 KiB. Separate tests with both RAM sizes
+2,003,463 to 1,091,627 with 16 KiB. Separate tests with both RAM sizes
 checked PRGs from 3 to 4098 bytes, including lengths 511 through 515.
 A separate monitor test streamed 66,045 payload bytes through a 16 KiB
 window at $4000, resetting the C64 destination pointer at each wrap.

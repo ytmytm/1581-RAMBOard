@@ -151,6 +151,10 @@ for ram in (0, 1):
     call("$", "c000", "remount", 182)
     call("CD:GAMES")
     call("CD:SUB")
+    # A loader's identification probe must leave the current directory intact.
+    for probe in ("UI", "UI\r", "U9"):
+        call(probe)
+        mon.append(f'bsave "{out/probe.encode().hex()}" 0 8:02d0 8:02f2')
     call("DEMO.PRG", "c180", "open", 4)
     call("DEMO.PRG", "c000", "read")
     call("D?M*", "c000", "repeat")
@@ -285,6 +289,10 @@ quit
     assert b"A:74 " in transcript.split(b"exec 807c)")[-1]
     assert b"exec 8ec5)" in transcript and (out/"initialized").read_bytes() == b"\0"
     assert (out/"bad.img").read_bytes() == broken
+    banner = (b"73,(C) 1989 JIFFYDOS 6.0 1581,00,00" if target == "jiffy"
+              else b"73,COPYRIGHT CBM DOS V10 1581,00,00")
+    for probe in ("UI", "UI\r", "U9"):
+        assert (out/probe.encode().hex()).read_bytes() == banner, probe
     assert (out/"open").read_bytes() == payload.read_bytes()[:4]
     for dump in ("read", "repeat", "saved", "cbm"):
         assert (out/dump).read_bytes() == payload.read_bytes()[2:], dump
