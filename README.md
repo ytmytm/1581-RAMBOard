@@ -221,20 +221,22 @@ copy the original ROM unchanged to `build/unmodified/`.
 
 ### Automated builds and releases
 
-GitHub Actions builds the three Commodore DOS cache variants on pushes to
-`main`, pull requests and manual runs. The `1581-ramboard-roms` artifact
-contains the 32 KiB ROM images and `SHA256SUMS`. Pushing a version tag such
-as `v1.0` also creates a GitHub Release with those files attached.
+[GitHub Releases](https://github.com/ytmytm/1581-RAMBOard/releases)
+include six 32 KiB Commodore DOS images and `SHA256SUMS`. Choose by the
+amount of **RAM in the drive**. All images start in CBM mode.
 
-Use `1581-318045-02-patched.bin` for the recommended directory cache.
-The `-cylinder-patched.bin` and `-combined-patched.bin` images contain the
-optional comparison variants.
+| Drive | CBM and FAT12 | CBM only |
+|---|---|---|
+| Standard 1581 | `1581-318045-02-8K-CBM-FAT12.bin` | `1581-318045-02-8K-CBM.bin` |
+| 1581 with RAMBOard | `1581-318045-02-16K-CBM-FAT12.bin` | `1581-318045-02-16K-CBM.bin` |
 
-To publish version 1.0 after pushing the release commit to GitHub, run
-`git tag -a v1.0 -m "1581 RAMBOard v1.0"` followed by
-`git push origin v1.0`. The workflow assembles and checks the ROM sizes
-and checksums. Emulator test results are recorded in the performance
-report.
+Both 16K images above use the recommended directory cache. The two
+additional 16K images ending in `-cylinder.bin` and `-combined.bin`
+provide the other [cache options](#cache-options) for CBM disks.
+
+GitHub Actions builds the `1581-ramboard-roms` artifact on pushes to
+`main`, pull requests and manual runs. Pushing a `v*` tag also publishes
+the files as a GitHub Release. JiffyDOS builds stay local.
 
 ### Cache options
 

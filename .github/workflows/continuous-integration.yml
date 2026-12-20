@@ -30,23 +30,22 @@ jobs:
 
       - name: Build public Commodore ROMs
         run: |
-          for mode in directory cylinder combined; do
-            make CACHE="$mode" all
-          done
-
-      - name: Prepare release files
-        run: |
           mkdir -p "$RUNNER_TEMP/rom-release"
-          for mode in directory cylinder combined; do
-            rom="build/$mode/1581-318045-02-patched.bin"
+          build_rom() {
+            local name="1581-318045-02-$1"
+            local out="$RUNNER_TEMP/$name"
+            shift
+            make OUT="$out" PATCHES=1 "$@" all
+            local rom="$out/1581-318045-02-patched.bin"
             test "$(wc -c < "$rom")" -eq 32768
-            if [ "$mode" = directory ]; then
-              name=1581-318045-02-patched.bin
-            else
-              name="1581-318045-02-$mode-patched.bin"
-            fi
-            cp "$rom" "$RUNNER_TEMP/rom-release/$name"
-          done
+            cp "$rom" "$RUNNER_TEMP/rom-release/$name.bin"
+          }
+          build_rom 8K-CBM          RAMBOARD=0 FAT12=0
+          build_rom 8K-CBM-FAT12    RAMBOARD=0 FAT12=1
+          build_rom 16K-CBM         RAMBOARD=1 FAT12=0 CACHE=directory
+          build_rom 16K-CBM-FAT12   RAMBOARD=1 FAT12=1 CACHE=directory
+          build_rom 16K-CBM-cylinder RAMBOARD=1 FAT12=0 CACHE=cylinder
+          build_rom 16K-CBM-combined RAMBOARD=1 FAT12=0 CACHE=combined
           cd "$RUNNER_TEMP/rom-release"
           sha256sum ./*.bin > SHA256SUMS
 
@@ -81,5 +80,5 @@ jobs:
             gh release upload "$RELEASE_TAG" ./*.bin SHA256SUMS --clobber
           else
             gh release create "$RELEASE_TAG" ./*.bin SHA256SUMS \
-              --verify-tag --title "1581 RAMBOard $RELEASE_TAG" --generate-notes
+              --verify-tag --title "1581 Enhanced ROMs and RAMBOard $RELEASE_TAG" --generate-notes
           fi
