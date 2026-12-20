@@ -81,3 +81,8 @@ faster seek on WD1772 (I don't have one so I can only verify that with wrong J1 
 correct precompensation setting - enabled on high tracks, disabled on low tracks (it was opposite and there was a second bug in the routine)
 apply corrections from -02 ROM to JiffyDOS (based apparently on -01), but this probably changes nothing
 
+[2026-12-20]
+Completed tests on real hardware. Can't hear any difference on WD1770 with J1 on or off thorugh.
+FAT12 mode works! Files can be exchanged both ways, checked on a USB floppy drive.
+
+

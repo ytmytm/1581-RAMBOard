@@ -14,7 +14,7 @@ C64 KERNAL or native C128 burst LOAD you can interrupt and retry.
 If JiffyDOS reports `?LOAD ERROR`, discard the partial load. Machine-code
 loaders should also check READST for errors even when carry is clear.
 
-## 1. Getting started
+## 1\. Getting started
 
 You need a 1581 with a FAT12-enabled ROM. The 8 KiB version runs on an
 unexpanded drive. The 16 KiB version requires a RAMBOard. Both offer the
@@ -25,25 +25,18 @@ The examples use **device 8**. If your drive has a different device
 number, substitute it in `open`, `load` and `save`. Channel 15 is the
 drive's command and status channel.
 
-1. Insert a PC-formatted 720 KiB FAT12 disk. A 1.44 MB HD disk or a D81
-   image uses a different format.
-2. Press **SHIFT+C=** on the C64 to select the mixed-case character set.
-   Skip this step if you can already see lowercase letters.
-3. Enter each of the following lines and press RETURN.
+
+
+Insert a PC-formatted 720 KiB FAT12 disk. A 1.44 MB HD disk or a D81
+image uses a different format.
+
+
 
 ```basic
 open15,8,15,"u0>m2":close15
 load"$",8
 list
 ```
-
-The character after `u` is **zero**. Type the commands and mode letters
-without SHIFT. In the default character set the same keystrokes display
-`OPEN15,8,15,"U0>M2":CLOSE15`. The drive leaves the choice of character
-set to you.
-
-**Save your BASIC program before loading a directory.** On the C64,
-`load"$",8` replaces the program in memory with the directory listing.
 
 ### Returning to Commodore disks
 
@@ -57,11 +50,9 @@ open15,8,15,"u0>m0":close15
 ```
 
 The drive starts in CBM DOS after power-on or a drive reset. Closing
-channel 15 leaves PC mode active. When you insert another PC disk, use
-`u0>m2` again to check both copies of the FAT and return to the root
-directory.
+channel 15 leaves PC mode active.
 
-## 2. Reading a directory
+## 2\. Reading a directory
 
 Here is a listing from a disk created on a PC.
 
@@ -79,24 +70,24 @@ Here is a listing from a disk created on a PC.
 699 blocks free.
 ```
 
-- The reverse-video heading shows the volume label at the root and the
-  current directory name in a subdirectory. A disk without a label shows
-  `PC FAT12` at the root.
-- **One block is 1024 bytes** on these disks. This is one FAT cluster,
-  made up of two 512-byte sectors. A 1025-byte file uses two blocks.
-  An empty file uses zero.
-- Directories appear as `dir` with a size of zero. The clusters used by
-  subdirectories still reduce the free space on the disk.
-- `699 blocks free.` means 699 × 1024 = 715,776 bytes available. A freshly
-  formatted disk has 713 free clusters.
-- The drive displays `prg` for .PRG, `usr` for .USR and `seq` for all
-  other files. These are hints based on the filename extension.
-- A trailing `<`, as in `prg<`, marks the FAT read-only attribute.
-  You can read a locked file. Replacing, updating, renaming or deleting
-  it returns error 26. Clear the attribute on a PC to unlock the file.
-  Hidden and system files remain visible. The drive preserves existing
-  file attributes and creates ordinary files with all attribute bits clear.
-  There is no Commodore splat (`*`) marker for incomplete files.
+* The reverse-video heading shows the volume label at the root and the
+current directory name in a subdirectory. A disk without a label shows
+`PC FAT12` at the root.
+* **One block is 1024 bytes** on these disks. This is one FAT cluster (allocation unit),
+made up of two 512-byte sectors. A 1025-byte file uses two blocks.
+An empty file uses zero.
+* Directories appear as `dir` with a size of zero. The clusters used by
+subdirectories still reduce the free space on the disk.
+* `699 blocks free.` means 699 × 1024 = 715,776 bytes available. A freshly
+formatted disk has 713 free clusters.
+* The drive displays `prg` for .PRG, `usr` for .USR and `seq` for all
+other files. These are hints based on the filename extension.
+* A trailing `<`, as in `prg<`, marks the FAT read-only attribute.
+You can read a locked file. Replacing, updating, renaming or deleting
+it returns error 26. Clear the attribute on a PC to unlock the file.
+Hidden and system files remain visible. The drive preserves existing
+file attributes and creates ordinary files with all attribute bits clear.
+There is no Commodore splat (`\*`) marker for incomplete files.
 
 ### Filenames and letter case
 
@@ -119,11 +110,11 @@ of `#`. Other characters are allowed in those positions.
 
 The full PC name stays on disk when the drive displays a shorter name.
 
-| PC name | Example C64 name |
-|---|---|
-| `Long File 01.prg` | `Long File 01.prg` |
-| `ABCDEFGHIJKLMNOP-one.txt` | `ABCDEFGHIJKLMN#1` |
-| `ABCDEFGHIJKLMNOP-two.txt` | `ABCDEFGHIJKLMN#2` |
+|PC name|Example C64 name|
+|-|-|
+|`Long File 01.prg`|`Long File 01.prg`|
+|`ABCDEFGHIJKLMNOP-one.txt`|`ABCDEFGHIJKLMN#1`|
+|`ABCDEFGHIJKLMNOP-two.txt`|`ABCDEFGHIJKLMN#2`|
 
 The first 35 shortened names in each directory get suffixes from `#1`
 through `#9`, then `#A` through `#Z`. The next name uses the first 13
@@ -135,11 +126,11 @@ Full Unicode is unavailable.
 **Reload the directory after making changes.** Shortcuts can be
 renumbered. Check the current name before deleting or replacing a file.
 For a reference in a program, you can also use the DOS 8.3 alias shown
-on the PC, such as `ABCDEF~1.TXT`. When reading, `?` matches one
-character and a trailing `*` matches the rest of the name. Wildcards
+on the PC, such as `ABCDEF\~1.TXT`. When reading, `?` matches one
+character and a trailing `\*` matches the rest of the name. Wildcards
 apply to 8.3 names.
 
-## 3. Drive commands and directories
+## 3\. Drive commands and directories
 
 In direct mode, send a single command with `open`. For example, enter
 the following lines to open the My Documents directory and list it.
@@ -154,20 +145,20 @@ A subdirectory contains a `..` entry for its parent. The drive hides
 the `.` entry. Move one level at a time. To reach `GAMES/ARCADE` from the
 root, send `cd:games` followed by `cd:arcade`.
 
-| Text sent on channel 15 | Action |
-|---|---|
-| `u0>m2` | Select PC mode and open the root directory. |
-| `i` | In PC mode, check the disk again and return to the root. |
-| `ui` or `u9` | Return the drive ROM's identification message (status 73) on channel 15. PC mode and the current directory stay selected. |
-| `cd:games` or `cd/games` | Enter the GAMES directory. |
-| `cd:..`, `cd←` or `cd:←` | Go up one level. The last two forms use the left-arrow key, code $5F. |
-| `cd:/` or `cd/` | Return directly to the root. |
-| `md:games` | Create a subdirectory. |
-| `rd:games` | Remove an empty subdirectory. Move to its parent first. |
-| `r:new.prg=old.prg` | Rename a file in the current directory. The new name goes on the left. |
-| `s:old.prg` | Delete the named file without confirmation. |
-| `v` or `v0` | Check the entire disk and free orphan clusters. Back up the disk first. |
-| `u0>m0` | Return to CBM DOS and initialize the Commodore disk. |
+|Text sent on channel 15|Action|
+|-|-|
+|`u0>m2`|Select PC mode and open the root directory.|
+|`i`|In PC mode, check the disk again and return to the root.|
+|`ui` or `u9`|Return the drive ROM's identification message (status 73) on channel 15. PC mode and the current directory stay selected.|
+|`cd:games` or `cd/games`|Enter the GAMES directory.|
+|`cd:..`, `cd←` or `cd:←`|Go up one level. The last two forms use the left-arrow key, code $5F.|
+|`cd:/` or `cd/`|Return directly to the root.|
+|`md:games`|Create a subdirectory.|
+|`rd:games`|Remove an empty subdirectory. Move to its parent first.|
+|`r:new.prg=old.prg`|Rename a file in the current directory. The new name goes on the left.|
+|`s:old.prg`|Delete the named file without confirmation.|
+|`v` or `v0`|Check the entire disk and free orphan clusters. Back up the disk first.|
+|`u0>m0`|Return to CBM DOS and initialize the Commodore disk.|
 
 Close data files before listing a directory, changing directories,
 renaming or deleting files, creating or removing directories, or
@@ -183,19 +174,19 @@ commands with `print#15` and read the results with `input#15`.
 70 close15
 ```
 
-## 4. Loading and saving programs
+## 4\. Loading and saving programs
 
 These examples assume PC mode is active and you are in the intended
 directory. Each row is a separate operation.
 
-| BASIC command | Action |
-|---|---|
-| `load"demo.prg",8` | Load at the start of BASIC memory. |
-| `load"demo.prg",8,1` | Use the address stored in the first two bytes of the file. |
-| `save"demo.prg",8` | Create a new program file. |
-| `save"@0:demo.prg",8` | Replace an existing program file. |
-| `verify"demo.prg",8` | Compare the file with the program in BASIC memory. |
-| `verify"demo.prg",8,1` | Compare from the load address stored in the file. |
+|BASIC command|Action|
+|-|-|
+|`load"demo.prg",8`|Load at the start of BASIC memory.|
+|`load"demo.prg",8,1`|Use the address stored in the first two bytes of the file.|
+|`save"demo.prg",8`|Create a new program file.|
+|`save"@0:demo.prg",8`|Replace an existing program file.|
+|`verify"demo.prg",8`|Compare the file with the program in BASIC memory.|
+|`verify"demo.prg",8,1`|Compare from the load address stored in the file.|
 
 After `save`, check channel 15 for write errors. Then use `verify` before
 editing the program. The C64 compares the bytes without replacing the
@@ -240,14 +231,14 @@ Both tables use PAL VICE cycles. To convert to seconds, divide by
 1,773,447 on Plus/4 or 985,248 on C64 and C128. Speedup is the stock
 time divided by the JiffyDOS time for the same disk format.
 
-| Computer | Drive RAM | CBM stock | CBM JiffyDOS | Speedup | FAT12 stock | FAT12 JiffyDOS | Speedup |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| C64 | 8 KiB | 8,326,252 | 1,036,018 | **8.04×** | 8,567,699 | 1,350,534 | **6.34×** |
-| C64 | 16 KiB | 7,724,641 | 454,278 | **17.00×** | 8,289,183 | 1,091,627 | **7.59×** |
-| C128 native | 8 KiB | 1,136,811 | 997,825 | **1.14×** | 1,683,675 | 1,588,369 | **1.06×** |
-| C128 native | 16 KiB | 545,867 | 434,905 | **1.26×** | 1,433,616 | 1,329,911 | **1.08×** |
-| Plus/4 | 8 KiB | 15,055,350 | 1,928,650 | **7.81×** | 15,456,527 | 2,505,376 | **6.17×** |
-| Plus/4 | 16 KiB | 13,976,001 | 862,294 | **16.21×** | 15,018,246 | 2,001,838 | **7.50×** |
+|Computer|Drive RAM|CBM stock|CBM JiffyDOS|Speedup|FAT12 stock|FAT12 JiffyDOS|Speedup|
+|-|-:|-:|-:|-:|-:|-:|-:|
+|C64|8 KiB|8,326,252|1,036,018|**8.04×**|8,567,699|1,350,534|**6.34×**|
+|C64|16 KiB|7,724,641|454,278|**17.00×**|8,289,183|1,091,627|**7.59×**|
+|C128 native|8 KiB|1,136,811|997,825|**1.14×**|1,683,675|1,588,369|**1.06×**|
+|C128 native|16 KiB|545,867|434,905|**1.26×**|1,433,616|1,329,911|**1.08×**|
+|Plus/4|8 KiB|15,055,350|1,928,650|**7.81×**|15,456,527|2,505,376|**6.17×**|
+|Plus/4|16 KiB|13,976,001|862,294|**16.21×**|15,018,246|2,001,838|**7.50×**|
 
 Stock pairs the standard computer KERNAL with a 318045-02-based drive
 ROM. JiffyDOS pairs a 6.01 computer KERNAL with a 6.0-based drive ROM.
@@ -271,14 +262,14 @@ Plus/4. The drive groups writes
 on the same side of a track when saving a program. Both ROM families
 use this optimization.
 
-| Computer | Drive RAM | CBM stock | CBM JiffyDOS | Speedup | FAT12 stock | FAT12 JiffyDOS | Speedup |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| C64 | 8 KiB | 7,127,100 | 3,731,661 | **1.91×** | 7,608,291 | 4,267,803 | **1.78×** |
-| C64 | 16 KiB | 7,119,925 | 3,719,676 | **1.91×** | 7,631,891 | 4,250,207 | **1.80×** |
-| C128 native | 8 KiB | 5,264,262 | 4,024,545 | **1.31×** | 5,814,191 | 4,561,597 | **1.27×** |
-| C128 native | 16 KiB | 5,263,548 | 4,024,692 | **1.31×** | 5,814,434 | 4,561,603 | **1.27×** |
-| Plus/4 | 8 KiB | 15,790,285 | 7,508,851 | **2.10×** | 16,873,452 | 8,428,049 | **2.00×** |
-| Plus/4 | 16 KiB | 15,800,302 | 7,551,401 | **2.09×** | 16,829,958 | 8,524,441 | **1.97×** |
+|Computer|Drive RAM|CBM stock|CBM JiffyDOS|Speedup|FAT12 stock|FAT12 JiffyDOS|Speedup|
+|-|-:|-:|-:|-:|-:|-:|-:|
+|C64|8 KiB|7,127,100|3,731,661|**1.91×**|7,608,291|4,267,803|**1.78×**|
+|C64|16 KiB|7,119,925|3,719,676|**1.91×**|7,631,891|4,250,207|**1.80×**|
+|C128 native|8 KiB|5,264,262|4,024,545|**1.31×**|5,814,191|4,561,597|**1.27×**|
+|C128 native|16 KiB|5,263,548|4,024,692|**1.31×**|5,814,434|4,561,603|**1.27×**|
+|Plus/4|8 KiB|15,790,285|7,508,851|**2.10×**|16,873,452|8,428,049|**2.00×**|
+|Plus/4|16 KiB|15,800,302|7,551,401|**2.09×**|16,829,958|8,524,441|**1.97×**|
 
 These are PAL VICE cycles from KERNAL SAVE ($FFD8) to its return.
 The same benchmark with `--save` creates six new PRGs per disk and takes
@@ -288,20 +279,20 @@ can finish writing the directory after SAVE returns, so the benchmark
 flushes the CBM track cache outside the timed interval before checking
 all six files. Check channel 15 after SAVE, even if BASIC reports no error.
 
-## 5. Data files
+## 5\. Data files
 
 The drive supports three readers, one writer or update channel, and the
 command channel at the same time. In `open2,8,2`, the first 2 is the
 logical file number in BASIC. The last 2 is the secondary address, which
 selects a channel on the drive. Use channels 2–14 for data files.
 
-| Example | Mode |
-|---|---|
-| `open2,8,2,"data.txt,s,r"` | Read from the beginning. |
-| `open2,8,2,"data.txt,s,w"` | Create a file. An existing name returns error 63. |
-| `open2,8,2,"@0:data.txt,s,w"` | Replace the previous contents, starting at byte zero. |
-| `open2,8,2,"data.txt,s,a"` | Update an existing file. The initial position is at the end. |
-| `open2,8,2,"data.txt,s,m"` | Update an existing file from byte zero without truncating it. |
+|Example|Mode|
+|-|-|
+|`open2,8,2,"data.txt,s,r"`|Read from the beginning.|
+|`open2,8,2,"data.txt,s,w"`|Create a file. An existing name returns error 63.|
+|`open2,8,2,"@0:data.txt,s,w"`|Replace the previous contents, starting at byte zero.|
+|`open2,8,2,"data.txt,s,a"`|Update an existing file. The initial position is at the end.|
+|`open2,8,2,"data.txt,s,m"`|Update an existing file from byte zero without truncating it.|
 
 Both `m` and `a` allow reading and writing on the same channel and require
 an existing writable file. They share the single writer slot with `w`.
@@ -313,7 +304,7 @@ The type hints `,s`, `,p` and `,u` are optional. You can use
 `open2,8,2,"data.prg,s,r"` even when the directory says `prg`. Adding
 `,s` leaves the extension unchanged. PC mode does not support REL files.
 
-### Write, append and read two lines
+### Write, append and read
 
 Select PC mode and a directory that does not already contain `scores.txt`.
 Enter this program and type `run`.
@@ -342,19 +333,18 @@ read it, the drive sends one zero byte with the end-of-information
 signal. BASIC returns an empty string and `st=64`. A file containing a
 single zero byte produces the same response.
 
-## 6. Positioning a file with P
+## 6\. Positioning a file with P
 
 Modes `r`, `a` and `m` allow direct access to a byte in the file. Positions
-start at **zero**. In a PRG, positions 0 and 1 address the two load
-address bytes.
+start at **zero**.
 
-Send the command on channel 15 in the order shown below.
+The positioning command follows semantics of SD2IEC.
 
-| Byte | Value |
-|---|---|
-| 1 | Unshifted `p`, PETSCII code $50. |
-| 2 | Secondary address of the data channel, 0–14. Codes $60–$6E also work. |
-| 3 onward | Absolute byte position, one to four bytes, least significant byte first. |
+|Byte|Value|
+|-|-|
+|1|Unshifted `p`, PETSCII code $50.|
+|2|Secondary address of the data channel, 0–14. Codes $60–$6E also work.|
+|3 onward|Absolute byte position, one to four bytes, least significant byte first.|
 
 Omitted high bytes are zero. **End the binary command with a semicolon**
 to suppress the carriage return, especially with a one- or two-byte
@@ -381,8 +371,8 @@ number is 7 and the drive channel is 2. The P command uses **2**.
 40 b=1:gosub200:print#7,"xy";
 50 b=1:gosub200:get#7,a$:print a$
 60 close7:gosub300:close15:end
-200 h=int(b/65536):m=int(b/256)-256*h
-210 l=b-256*m-65536*h
+200 h=int(b/65536):m=int(b/256)-256\*h
+210 l=b-256\*m-65536\*h
 220 print#15,"p"chr$(2)chr$(l)chr$(m)chr$(h);
 300 input#15,e,m$,t,s
 310 if e=0 then return
@@ -402,7 +392,7 @@ sector when it moves to the next sector or executes P. Always close
 files before ejecting a disk. After writing, check the drive status
 again after `close`.
 
-## 7. Checking a disk and recovering space
+## 7\. Checking a disk and recovering space
 
 Use `v` or `v0` in PC mode if an interrupted write has left clusters
 allocated to files that no longer exist. **Make a backup first.** If you
@@ -431,7 +421,7 @@ cases validation stops before writing. Use a PC to investigate. The
 command cannot reconstruct missing files or repair names. Interrupting
 a write can leave the two FAT copies out of sync.
 
-## 8. Formatting
+## 8\. Formatting
 
 **Both format commands erase the disk.** Check the device number and
 the disk before proceeding. First select PC mode with `u0>m2`. A blank
@@ -452,10 +442,10 @@ sector layout and data area unchanged, but all files become inaccessible.
 Recover any files you need on a PC first. Use full format for a blank
 disk, a Commodore disk or a disk with an incompatible BPB.
 
-| Command on channel 15 | When to use it |
-|---|---|
-| `n0:archive` | Quick format a 720 KiB PC disk with a compatible BPB, even if the FATs are damaged. |
-| `n0:archive,81` | Format and verify all tracks, then create FAT12. Supply a two-character ID after the comma. |
+|Command on channel 15|When to use it|
+|-|-|
+|`n0:archive`|Quick format a 720 KiB PC disk with a compatible BPB, even if the FATs are damaged.|
+|`n0:archive,81`|Format and verify all tracks, then create FAT12. Supply a two-character ID after the comma.|
 
 Use a label of 1–11 English letters or digits. The drive converts it to
 uppercase. The following program performs a **full format** and prints
@@ -469,11 +459,9 @@ disk again before typing `run`.
 ```
 
 Wait for the operation to finish. After a successful format, check
-the disk with `load"$",8` and `list`. In VICE, use a disposable copy
-of a raw IMG file exactly 737,280 bytes long and an emulator build
-with 1581 PC 720 KiB support.
+the disk with `load"$",8` and `list`.
 
-## 9. Troubleshooting
+## 9\. Troubleshooting
 
 C64 BASIC V2 requires a running program for `input#`. Typing it directly
 at the `ready.` prompt produces `?illegal direct error`. Add these lines
@@ -486,22 +474,22 @@ already open.
 920 close15
 ```
 
-| Drive code | Meaning or action |
-|---|---|
-| 00 | Operation completed successfully. |
-| 01 | Result of a scratch command (`s:`). |
-| 20 | The controller reported a disk error. This can happen during SAVE too. One bad sector can affect all nine sectors on that side of the track. If a standard C64 LOAD keeps retrying, press RUN/STOP. Discard the partial load. |
-| 26 | Check write protection, file attributes and the VFAT entry. |
-| 30 / 33 | Check command syntax, name length and allowed characters. |
-| 50 | Position outside the file. Check the length and open mode. |
-| 62 | File or directory missing. Check the current directory, extension and shortcut. |
-| 63 | Name already in use. Choose another name or use `@0:` to replace the file deliberately. |
-| 64 | P cannot position this channel. Open a regular file in mode `r`, `a` or `m`. |
-| 70 | Check the channel number and close unused files. |
-| 71 | For `rd:`, check that the directory is empty. Otherwise check the disk on a PC. |
-| 72 | Check for free clusters and space in the directory. |
-| 74 | Check that the disk is present and ready. Check the FAT header and both copies of the FAT on a PC. |
-| 75 | FORMAT ERROR. The boot sector was readable but its parameters do not match the supported 720 KiB FAT12 layout. |
+|Drive code|Meaning or action|
+|-|-|
+|00|Operation completed successfully.|
+|01|Result of a scratch command (`s:`).|
+|20|The controller reported a disk error. This can happen during SAVE too. One bad sector can affect all nine sectors on that side of the track. If a standard C64 LOAD keeps retrying, press RUN/STOP. Discard the partial load.|
+|26|Check write protection, file attributes and the VFAT entry.|
+|30 / 33|Check command syntax, name length and allowed characters.|
+|50|Position outside the file. Check the length and open mode.|
+|62|File or directory missing. Check the current directory, extension and shortcut.|
+|63|Name already in use. Choose another name or use `@0:` to replace the file deliberately.|
+|64|P cannot position this channel. Open a regular file in mode `r`, `a` or `m`.|
+|70|Check the channel number and close unused files.|
+|71|For `rd:`, check that the directory is empty. Otherwise check the disk on a PC.|
+|72|Check for free clusters and space in the directory.|
+|74|Check that the disk is present and ready. Check the FAT header and both copies of the FAT on a PC.|
+|75|FORMAT ERROR. The boot sector was readable but its parameters do not match the supported 720 KiB FAT12 layout.|
 
 The drive code on channel 15 and the BASIC variable `st` have different
 meanings. For example, `st=64` after reading signals the end of the
@@ -544,30 +532,31 @@ way to identify the newest copy of a file.
 If you already have the correct ROM, skip this section. Run these commands
 from the project root. FAT12 is disabled by default.
 
-| Hardware | Command | Output directory |
-|---|---|---|
-| Standard 1581, 8 KiB | `make FAT12=1 RAMBOARD=0` | `build/stock-ram/fat12/` |
-| 1581 with RAMBOard, 16 KiB | `make FAT12=1 RAMBOARD=1 CACHE=directory` | `build/directory/fat12/` |
+|Hardware|Command|Output directory|
+|-|-|-|
+|Standard 1581, 8 KiB|`make FAT12=1 RAMBOARD=0`|`build/stock-ram/fat12/`|
+|1581 with RAMBOard, 16 KiB|`make FAT12=1 RAMBOARD=1 CACHE=directory`|`build/directory/fat12/`|
 
 The ROM image is 32 KiB. To use your own JiffyDOS ROM, add the target
-`jiffy` after `make`. See the [README](README.md#optional-pc-floppy-mode)
-for setup instructions and VICE requirements.
+`jiffy` after `make`. See the [build instructions](README.md#firmware-and-assembly)
+and [VICE requirements](README.md#testing-in-vice).
 
 ## Source code and references
 
-- [TIB DD-001 for the C64 by ytmytm](https://github.com/ytmytm/TIB-001-Cart)
-  was an earlier reference for 720 KiB disk access. Its `src/`
-  directory contains firmware for the original controller and its clone.
-- [1581 FAT12 ROM source](fat12.asm) implements the commands described
-  in this manual. The [VICE tests](tests/fat12.py) show how to check
-  the resulting disk images with Linux tools.
-- [Commodore 1581 DOS source](https://github.com/mist64/cbmsrc/tree/master/DOS_1581)
-  and [All About Your 1581](https://www.the-dreams.de/aay81/INDEX.HTM)
-  document the original drive routines and ROM layout.
-- [Linux FAT code](https://github.com/torvalds/linux/blob/master/fs/fat/fatent.c)
-  and [FatFs](https://github.com/zephyrproject-rtos/fatfs/blob/master/ff.c)
-  show how to read and update packed 12-bit FAT entries, including entries
-  that span two sectors.
-- [sd2iec firmware sources](https://www.sd2iec.de/) provide a reference
-  for directory commands, file modes and positioning. For the difference
-  in mode `m`, see [section 5](#5-data-files).
+* [TIB DD-001 for the C64 by ytmytm](https://github.com/ytmytm/TIB-001-Cart)
+was an earlier reference for 720 KiB disk access. Its `src/`
+directory contains firmware for the original controller and its clone.
+* [1581 FAT12 ROM source](fat12.asm) implements the commands described
+in this manual. The [VICE tests](tests/fat12.py) show how to check
+the resulting disk images with Linux tools.
+* [Commodore 1581 DOS source](https://github.com/mist64/cbmsrc/tree/master/DOS_1581)
+and [All About Your 1581](https://www.the-dreams.de/aay81/INDEX.HTM)
+document the original drive routines and ROM layout.
+* [Linux FAT code](https://github.com/torvalds/linux/blob/master/fs/fat/fatent.c)
+and [FatFs](https://github.com/zephyrproject-rtos/fatfs/blob/master/ff.c)
+show how to read and update packed 12-bit FAT entries, including entries
+that span two sectors.
+* [sd2iec firmware sources](https://www.sd2iec.de/) provide a reference
+for directory commands, file modes and positioning. For the difference
+in mode `m`, see [section 5](#5-data-files).
+
